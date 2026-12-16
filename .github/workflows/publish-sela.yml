@@ -1,0 +1,52 @@
+name: Publish verified Sela v0.1.0
+on:
+  push:
+    branches: [publish/sela-v0.1.0]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'andri1-7/sela-ai'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: andri1-7/sela-ai
+    steps:
+      - name: Retrieve signed app from the tested macOS run
+        run: |
+          gh run download 49703017024 --name Sela-macOS
+          echo '6645cb0c270b515f821b8fe8c1a9add7bc4ac7cadba6221df3c0e6e1f81674af  Sela-macOS.zip' | sha256sum -c -
+          unzip -t Sela-macOS.zip
+      - name: Publish Apple Silicon archive
+        run: |
+          cat > notes.md <<'NOTES'
+          ## Instalasi di Mac
+          
+          Untuk **Mac Apple Silicon (M1 atau lebih baru) dengan macOS 14 atau lebih baru**.
+          
+          1. Unduh **Sela-macOS.zip** di bagian **Assets**.
+          2. Ekstrak ZIP, pindahkan **Sela.app** ke **Applications**, lalu buka aplikasinya.
+          3. Pilih sumber audio dan klik **Mulai rapat** setelah mendapat persetujuan peserta. Izinkan akses mikrofon dan audio sistem sesuai kebutuhan. Unduhan pertama model WhisperKit memerlukan internet. Untuk Mac dengan RAM 8 GB, coba model **Base**.
+          
+          Versi alpha ini menggunakan tanda tangan lokal dan belum melalui notarisasi Apple. macOS mungkin memblokir pembukaan pertama. Jika ingin membangun sendiri, ikuti [panduan build](https://github.com/andri1-7/sela-ai/blob/v0.1.0/README.md).
+          
+          ## Fitur
+          
+          - Transkripsi multibahasa di Mac, impor audio dan video, serta ekspor TXT dan Markdown.
+          - Tampilan dua panel untuk transkrip, catatan, dan tindak lanjut. Riwayat tersimpan di SQLite lokal.
+          - Asisten AI opsional untuk saran jawaban, terjemahan, dan ringkasan. AI mati secara default. Jika diaktifkan, layanan cloud yang dipilih dapat menerima teks rapat. Deteksi pertanyaan dengan Jev memakai kunci terpisah.
+          
+          ## Pengujian
+          
+          [Lima tes inti, build ARM64, dan uji peluncuran](https://github.com/andri1-7/sela-ai/actions/runs/49703017024) lulus di macOS. Audio panggilan Teams, Zoom, dan Google Meet serta integrasi AI dengan kunci asli belum diuji langsung.
+          
+          SHA-256 untuk `Sela-macOS.zip`
+          `6645cb0c270b515f821b8fe8c1a9add7bc4ac7cadba6221df3c0e6e1f81674af`
+          NOTES
+          gh release create v0.1.0 Sela-macOS.zip --target c36fa2186405fc404142f571860e7e50abfc07ef --prerelease --title "Sela v0.1.0 · Alpha untuk Mac Apple Silicon" --notes-file notes.md
+      - name: Verify the public download without credentials
+        run: |
+          curl -fsSL --retry 4 --retry-all-errors 'https://github.com/andri1-7/sela-ai/releases/download/v0.1.0/Sela-macOS.zip' -o download.zip
+          cmp Sela-macOS.zip download.zip
