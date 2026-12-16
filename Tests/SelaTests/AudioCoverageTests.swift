@@ -57,7 +57,7 @@ final class AudioCoverageTests: XCTestCase {
         XCTAssertGreaterThan(chunks.count, 1)
         XCTAssertEqual(chunks.flatMap(\.samples), Array(samples))
         let decoder = Transcriber()
-        try await decoder.load("base")
+        try await decoder.load(ProcessInfo.processInfo.environment["SELA_SPEECH_MODEL"] ?? "base")
         var lines: [String] = []
         for chunk in chunks {
             let audio = Sela.AudioChunk(source: "Sistem", start: chunk.start, samples: chunk.samples, end: chunk.end)
@@ -87,9 +87,9 @@ final class AudioCoverageTests: XCTestCase {
             var options = Transcriber.decodingOptions(language: "en", sampleCount: audio.samples.count)
             options.withoutTimestamps = !timestamps
             let results = try await engine.transcribe(audioArray: audio.samples, decodeOptions: options)
-            print("Fixture timestamps \(timestamps), text \(results.map(\.text))")
+            print("Fixture timestamps \(timestamps), text \(results.map(\.text).joined().prefix(160))")
             for segment in results.flatMap(\.segments).prefix(2) {
-                print("Fixture scores \(segment.avgLogprob) \(segment.compressionRatio) \(segment.noSpeechProb) · \(segment.text)")
+                print("Fixture scores \(segment.avgLogprob) \(segment.compressionRatio) \(segment.noSpeechProb) · \(segment.text.prefix(160))")
             }
         }
     }

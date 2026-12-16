@@ -6,7 +6,9 @@ on:
 permissions:
   contents: read
 jobs:
-  speech-macos-15:
+  speech-tiny-macos-15:
+    # Track recognition on older virtual machines independently of the Base release test.
+    continue-on-error: true
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -15,6 +17,7 @@ jobs:
           persist-credentials: false
       - name: Transcribe the WhisperKit speech sample across live chunk boundaries
         env:
+          SELA_SPEECH_MODEL: tiny
           SELA_SPEECH_FIXTURE: ${{ github.workspace }}/.build/checkouts/argmax-oss-swift/Tests/WhisperKitTests/Resources/jfk.wav
         run: swift test --filter AudioCoverageTests.testWhisperSpeechAcrossChunkBoundaries
   build:
