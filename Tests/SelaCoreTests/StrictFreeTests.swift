@@ -38,16 +38,14 @@ final class StrictFreeTests: XCTestCase {
         }
     }
 
-    func testUpgradeIgnoresStoredProviderAndKeys() {
+    func testExplicitStrictFreeIgnoresStoredProviderAndKeys() {
         for saved in ["Gemini", "OpenAI", "Ollama", "ChatGPT", "other"] {
-            for allowed in [nil, false] as [Bool?] {
-                let provider = Provider.active(saved: saved, allowCloud: allowed)
-                XCTAssertEqual(provider, .strictFree)
-                XCTAssertTrue(provider.localDetection)
-                XCTAssertNil(provider.endpoint)
-                let assistant = Assistant(provider, model: "", key: "old-key")
-                XCTAssertThrowsError(try assistant.chatRequest(instruction: "", text: "test"))
-            }
+            let provider = Provider.active(saved: saved, allowCloud: false)
+            XCTAssertEqual(provider, .strictFree)
+            XCTAssertEqual(provider.detector(preferLocal: false), .local)
+            XCTAssertNil(provider.endpoint)
+            let assistant = Assistant(provider, model: "", key: "old-key")
+            XCTAssertThrowsError(try assistant.chatRequest(instruction: "", text: "test"))
         }
         XCTAssertEqual(Provider.active(saved: "ChatGPT", allowCloud: true), .chatGPT)
         XCTAssertEqual(Provider.active(saved: "unknown", allowCloud: true), .strictFree)

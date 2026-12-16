@@ -8,10 +8,16 @@ package enum Provider: String, CaseIterable {
     case chatGPT = "ChatGPT"
     case gemini = "Gemini", openAI = "OpenAI", ollama = "Ollama"
     package static func active(saved: String, allowCloud: Bool?) -> Provider {
-        guard allowCloud == true, let provider = Provider(rawValue: saved) else { return .strictFree }
-        return provider
+        // Prior releases omitted this flag until a user explicitly changed modes.
+        guard let allowCloud else { return .chatGPT }
+        guard allowCloud else { return .strictFree }
+        return Provider(rawValue: saved) ?? .strictFree
     }
-    package var localDetection: Bool { self == .strictFree || self == .chatGPT }
+
+    package func detector(preferLocal: Bool?) -> QuestionDetector {
+        if self == .strictFree || (self == .chatGPT && preferLocal == true) { return .local }
+        return .jev
+    }
 
     package var defaultModel: String {
         switch self {
@@ -81,7 +87,7 @@ package struct Assistant {
         return req
     }
 
-    private static func send(_ req: URLRequest) async throws -> Data {
+    static func send(_ req: URLRequest) async throws -> Data {
         try Task.checkCancellation()
         let (data, response) = try await session.data(for: req)
         try Task.checkCancellation()
@@ -93,6 +99,7 @@ package struct Assistant {
     }
 
     static func jevRequest(_ text: String, key: String) throws -> URLRequest {
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw SelaError("Isi kunci Jev di Pengaturan.") }
         return try request("https://api.typesafe.ai/v1/systemone", key: key, payload: [
             "model": "jev-latest", "state": String(text.suffix(1500)),
@@ -113,10 +120,6 @@ package struct Assistant {
             throw SelaError("Respons Jev tidak valid.")
         }
         return value >= 0.75
-    }
-
-    package static func detect(_ text: String, key: String) async throws -> Bool {
-        try isQuestion(await send(jevRequest(text, key: key)))
     }
 
     package static func localQuestion(_ text: String) -> Bool {

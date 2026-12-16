@@ -14,9 +14,11 @@ final class Workspace: ObservableObject {
     @Published var prefs = Preferences.load() {
         didSet {
             if prefs.provider != oldValue.provider || prefs.localModel != oldValue.localModel {
-                if prefs.strictFree { chatGPT.cancel() }
+                if prefs.provider != .chatGPT { chatGPT.cancel() }
                 ai = false
                 chatGPT.confirmed = false
+            } else if prefs.detector != oldValue.detector {
+                automatic = false
             }
             prefs.save()
         }
@@ -56,6 +58,7 @@ final class Workspace: ObservableObject {
     private var aiJobs: [UUID: Task<Void, Never>] = [:]
     private var suggestionID: UUID?
     private var sharing = LiveSharing()
+    private var questions = QuestionOrder()
     private var jobKinds: [UUID: String] = [:]
 
     var idle: Bool { phase == .idle }
@@ -250,9 +253,20 @@ final class Workspace: ObservableObject {
         return ProcessInfo.processInfo.systemUptime - startTime
     }
 
+    func enableJev() {
+        guard ai, prefs.detector == .jev else { return }
+        guard !Keychain.get("Jev").isEmpty else {
+            message = "Simpan kunci Jev dulu, lalu aktifkan deteksi otomatis."
+            showSettings = true
+            return
+        }
+        automatic = true
+    }
+
     private func resetAuto() {
+        questions.discardPending()
         sharing.detect(enabled: ai && automatic, from: boundary)
-        for (id, kind) in jobKinds where kind == "auto" {
+        for (id, kind) in jobKinds where kind == "auto" || kind == "detection" {
             aiJobs[id]?.cancel()
             if id == suggestionID { busy = ""; suggestionID = nil }
         }
@@ -315,7 +329,11 @@ final class Workspace: ObservableObject {
         }
         let id = UUID()
         jobKinds[id] = kind
-        if kind != "translation" {
+        if kind == "manual" || kind == "summary" {
+            questions.discardPending()
+            for (jobID, type) in jobKinds where type == "detection" { aiJobs[jobID]?.cancel() }
+        }
+        if kind != "translation" && kind != "detection" {
             if let previous = suggestionID { aiJobs[previous]?.cancel() }
             suggestionID = id
             busy = kind == "summary" ? "Meringkas…" : "Menyusun saran…"
@@ -331,7 +349,10 @@ final class Workspace: ObservableObject {
             catch {
                 guard !Task.isCancelled else { return }
                 message = error.localizedDescription
-                if prefs.strictFree {
+                if kind == "detection" {
+                    automatic = false
+                    message = "Deteksi Jev dihentikan. " + error.localizedDescription + " Tanya manual tetap tersedia."
+                } else if prefs.strictFree {
                     ai = false
                 } else if prefs.provider == .chatGPT {
                     ai = false
@@ -346,7 +367,7 @@ final class Workspace: ObservableObject {
         guard ai else { return }
         let route = sharing.accept(line, start: start, target: translation)
         if route.translate { translate(line) }
-        if route.detect { suggest(line, detect: true) }
+        if route.detect { detectQuestion(line) }
     }
 
     func translate(_ line: Line) {
@@ -361,20 +382,31 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func suggest(_ line: Line, detect: Bool = false, concise: Bool = false) {
-        guard ai else { return }
-        if detect && prefs.provider.localDetection && !Assistant.localQuestion(line.text) { return }
-        if detect && (jobKinds.values.contains("summary") || jobKinds.values.contains("manual")) { return }
-        let transcript = sharing.dialogue(meeting.lines, automatic: detect)
+    private func detectQuestion(_ line: Line) {
+        guard ai, automatic, !jobKinds.values.contains("summary"), !jobKinds.values.contains("manual") else { return }
+        let detector = prefs.detector
+        let sequence = questions.begin()
+        let dialogue = sharing.dialogue(meeting.lines, automatic: true)
         let reference = String(context.prefix(5000))
+        job("detection") { _ in
+            guard try await detector.matches(line.text, key: Keychain.get("Jev")) else { return }
+            guard !Task.isCancelled, self.ai, self.automatic, self.prefs.detector == detector,
+                  self.questions.accept(sequence) else { return }
+            self.draft(line, dialogue: dialogue, reference: reference, automatic: true, concise: false)
+        }
+    }
+
+    func suggest(_ line: Line, concise: Bool = false) {
+        guard ai else { return }
+        draft(line, dialogue: sharing.dialogue(meeting.lines, automatic: false),
+              reference: String(context.prefix(5000)), automatic: false, concise: concise)
+    }
+
+    private func draft(_ line: Line, dialogue: String, reference: String, automatic: Bool, concise: Bool) {
         let language = prefs.replyLanguage == "auto" ? "the language of the question" : "language code \(prefs.replyLanguage)"
         let prompt = "Draft a spoken reply in \(language), \(concise ? "one short sentence" : "at most three sentences"). Use only the supplied facts. Acknowledge missing details. No preamble."
-        job(detect ? "auto" : "manual") { id in
-            if detect && !self.prefs.provider.localDetection {
-                guard try await Assistant.detect(line.text, key: Keychain.get("Jev")) else { return }
-                try Task.checkCancellation()
-            }
-            let input = "Reference: \(reference)\nRecent dialogue: \(transcript)\nQuestion: \(line.text)"
+        job(automatic ? "auto" : "manual") { id in
+            let input = "Reference: \(reference)\nRecent dialogue: \(dialogue)\nQuestion: \(line.text)"
             let result = try await self.assistant().generate(prompt, text: input)
             guard !Task.isCancelled, self.ai, self.suggestionID == id else { return }
             self.reply = result

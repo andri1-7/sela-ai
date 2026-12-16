@@ -82,6 +82,7 @@ struct Chip: ButtonStyle {
 struct WorkspaceView: View {
     @EnvironmentObject var app: Workspace
     @State private var consentAI = false
+    @State private var consentJev = false
     @State private var confirmSummary = false
     @State private var input = ""
     @State private var task = ""
@@ -136,8 +137,14 @@ struct WorkspaceView: View {
             if app.prefs.strictFree {
                 Text("Strict Free memakai Ollama lokal (\(app.prefs.localModel)) untuk saran, terjemahan, dan ringkasan. Deteksi pertanyaan berjalan di Mac. Jika pemeriksaan lokal gagal, AI tetap mati. Pastikan peserta mengizinkan pemrosesan teks.")
             } else {
-                Text("Untuk saran, \(app.prefs.providerName) menerima pertanyaan, hingga 8 potongan percakapan, dan referensi sesi. Terjemahan mengirim teks baru. Ringkasan menggunakan seluruh transkrip. \(app.prefs.provider == .chatGPT ? "Deteksi pertanyaan lokal. Periksa batas dan kredit ChatGPT." : "Jev opsional menerima teks sistem baru. Layanan API dapat dikenai biaya.") Pastikan kamu punya izin membagikan teks.")
+                Text("Untuk saran, \(app.prefs.providerName) menerima pertanyaan, hingga 8 potongan percakapan, dan referensi sesi. Terjemahan mengirim teks baru. Ringkasan menggunakan seluruh transkrip. \(app.prefs.provider == .chatGPT ? "Periksa batas dan kredit ChatGPT. Deteksi otomatis diaktifkan terpisah." : "Jev opsional menerima teks sistem baru. Layanan API dapat dikenai biaya.") Pastikan kamu punya izin membagikan teks.")
             }
+        }
+        .alert("Aktifkan deteksi Jev?", isPresented: $consentJev) {
+            Button("Batal", role: .cancel) {}
+            Button("Aktifkan Jev") { app.enableJev() }
+        } message: {
+            Text("Teks baru dari audio sistem dikirim ke TypeSafe untuk mendeteksi pertanyaan. Penggunaan Jev dapat dikenai biaya terpisah. Jika pertanyaan terdeteksi, \(app.prefs.providerName) menerima pertanyaan, konteks percakapan, dan referensi sesi untuk menyusun saran. Pastikan peserta setuju.")
         }
         .alert("Buat ringkasan?", isPresented: $confirmSummary) {
             Button("Batal", role: .cancel) {}
@@ -266,13 +273,22 @@ struct WorkspaceView: View {
                             app.showSettings = true
                         }.buttonStyle(.link)
                     }.font(.caption).foregroundStyle(Color.sea)
+                } else if app.prefs.provider == .chatGPT {
+                    HStack {
+                        Label(app.prefs.modeLabel, systemImage: "bubble.left.and.text.bubble.right")
+                            .fontWeight(.semibold)
+                        Spacer()
+                        Button("Pengaturan") { app.showSettings = true }.buttonStyle(.link)
+                    }.font(.caption).foregroundStyle(Color.sea)
                 }
                 if app.ai { assistant }
                 else {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("AI nonaktif").font(.headline)
                         Text("Transkrip dan catatan tetap tersedia. Saran, terjemahan baru, dan ringkasan dijeda.").foregroundStyle(Color.quiet)
-                        Button(app.prefs.strictFree ? "Atur Ollama lokal…" : "Atur penyedia AI…") { app.showSettings = true }.buttonStyle(.link)
+                        if app.prefs.provider != .chatGPT {
+                            Button(app.prefs.strictFree ? "Atur Ollama lokal…" : "Atur penyedia AI…") { app.showSettings = true }.buttonStyle(.link)
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
                         .background(.white, in: RoundedRectangle(cornerRadius: 14))
                 }
@@ -356,11 +372,13 @@ struct WorkspaceView: View {
             Button(input.isEmpty ? "Jawab pertanyaan terakhir" : "Tanya AI", action: ask)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled((input.isEmpty && app.meeting.lines.isEmpty) || !app.busy.isEmpty)
-            if app.prefs.provider.localDetection {
+            if app.prefs.detector == .local {
                 Toggle("Deteksi otomatis · lokal", isOn: $app.automatic)
                     .help(app.prefs.strictFree ? "Deteksi dan jawaban diproses di Mac." : "Pertanyaan terdeteksi dan konteks dikirim ke ChatGPT.")
             } else {
-                Toggle("Deteksi otomatis · Jev", isOn: $app.automatic)
+                Toggle("Deteksi otomatis · Jev", isOn: Binding(get: { app.automatic }, set: { enabled in
+                    if enabled { consentJev = true } else { app.automatic = false }
+                }))
                     .help("Kirim setiap potongan audio sistem yang sudah menjadi teks ke Jev")
             }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(17).background(.white, in: RoundedRectangle(cornerRadius: 15))

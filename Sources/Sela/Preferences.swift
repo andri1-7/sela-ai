@@ -14,8 +14,14 @@ struct Preferences: Codable {
     var model = "base"
     var language = "auto"
     var providerName = Provider.chatGPT.rawValue
-    // A missing value (including all pre-0.3 preferences) selects Strict Free.
-    var allowCloud: Bool?
+    // nil selects the primary ChatGPT + Jev mode. Explicit mode choices survive upgrades.
+    var allowCloud: Bool? = true
+    var preferLocalDetector: Bool?
+    var detector: QuestionDetector { provider.detector(preferLocal: preferLocalDetector) }
+    var modeLabel: String {
+        guard provider == .chatGPT else { return provider.rawValue }
+        return detector == .jev ? "ChatGPT + Jev" : "ChatGPT + deteksi lokal"
+    }
     var provider: Provider { Provider.active(saved: providerName, allowCloud: allowCloud) }
     var strictFree: Bool { provider == .strictFree }
     var localModel: String {
@@ -30,7 +36,8 @@ struct Preferences: Codable {
     static func load() -> Preferences {
         guard let data = UserDefaults.standard.data(forKey: "preferences"),
               var prefs = try? JSONDecoder().decode(Self.self, from: data) else { return Preferences() }
-        if prefs.chatGPTVersion == nil || Provider(rawValue: prefs.providerName) == nil {
+        if prefs.allowCloud == nil || prefs.chatGPTVersion == nil || Provider(rawValue: prefs.providerName) == nil {
+            if prefs.allowCloud == nil { prefs.allowCloud = true }
             prefs.providerName = Provider.chatGPT.rawValue
             prefs.chatGPTVersion = 2
             prefs.save()
@@ -72,6 +79,10 @@ enum Keychain {
             throw SelaError("Tidak dapat menyimpan kunci sesi ke Keychain.")
         }
         return key
+    }
+
+    static func contains(_ account: String) -> Bool {
+        SecItemCopyMatching(query(account) as CFDictionary, nil) == errSecSuccess
     }
 
     static func get(_ account: String) -> String {

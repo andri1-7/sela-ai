@@ -13,7 +13,6 @@ struct SettingsView: View {
     @EnvironmentObject var app: Workspace
     @State private var applications: [String: String] = [:]
     @State private var key = ""
-    @State private var jevKey = ""
     @State private var status = ""
     @State private var confirmCloud = false
 
@@ -41,6 +40,7 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }.disabled(!app.configurable)
                 Section("Asisten") {
+                    LabeledContent("Mode aktif", value: app.prefs.modeLabel)
                     Toggle(isOn: Binding(get: { app.prefs.strictFree }, set: { enabled in
                         if enabled { app.prefs.allowCloud = false }
                         else { confirmCloud = true }
@@ -74,7 +74,6 @@ struct SettingsView: View {
         .onChange(of: app.prefs.provider) { _, _ in
             app.ai = false
             key = ""
-            jevKey = ""
             status = ""
         }
         .onAppear {
@@ -88,7 +87,7 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var standardProviders: some View {
-        Picker("Penyedia", selection: $app.prefs.providerName) {
+        Picker("Penyedia jawaban", selection: $app.prefs.providerName) {
             ForEach(Provider.allCases.filter { $0 != .strictFree }, id: \.rawValue) { p in
                 Text(p == .gemini || p == .openAI ? p.rawValue + " · API berbayar" : p.rawValue).tag(p.rawValue)
             }
@@ -110,13 +109,22 @@ struct SettingsView: View {
                     Button("Hapus") { store("", account: app.prefs.providerName); key = "" }
                 }
             }
-            HStack {
-                SecureField("Kunci Jev (opsional)", text: $jevKey)
-                Button("Simpan") { store(jevKey, account: "Jev"); jevKey = "" }.disabled(jevKey.isEmpty)
-                Button("Hapus") { store("", account: "Jev"); jevKey = "" }
-            }
             if !status.isEmpty { Text(status).font(.caption) }
-            Text("Kunci disimpan di Keychain. Mengganti penyedia atau kunci mematikan AI sampai diaktifkan kembali.").font(.caption).foregroundStyle(.secondary)
+            Text("Kunci disimpan di Keychain. Mengganti penyedia atau kunci jawaban mematikan AI sampai diaktifkan kembali.").font(.caption).foregroundStyle(.secondary)
+        }
+        if app.prefs.provider == .chatGPT {
+            Picker("Deteksi pertanyaan", selection: Binding(
+                get: { app.prefs.detector == .local },
+                set: { app.prefs.preferLocalDetector = $0 }
+            )) {
+                Text("Jev · TypeSafe").tag(false)
+                Text("Lokal · di Mac").tag(true)
+            }
+        }
+        if app.prefs.detector == .jev {
+            JevSettings()
+        } else {
+            Text("Deteksi lokal memakai tanda tanya dan pola bahasa Indonesia atau Inggris. Hanya pertanyaan terdeteksi beserta konteksnya yang memicu saran otomatis dari ChatGPT.").font(.caption)
         }
     }
 
@@ -125,6 +133,37 @@ struct SettingsView: View {
         do {
             try Keychain.store(text, as: account)
             status = "Kunci \(account) " + (text.isEmpty ? "dihapus." : "disimpan.")
+        } catch { status = error.localizedDescription }
+    }
+}
+
+private struct JevSettings: View {
+    @EnvironmentObject var app: Workspace
+    @State private var key = ""
+    @State private var saved = false
+    @State private var status = ""
+
+    var body: some View {
+        HStack {
+            SecureField(saved ? "Kunci Jev tersimpan" : "Kunci API Jev", text: $key)
+            Button("Simpan") { store(key) }
+                .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Hapus") { store("") }.disabled(!saved)
+        }
+        .onAppear { saved = Keychain.contains("Jev") }
+        if !status.isEmpty { Text(status).font(.caption) }
+        Text("Jev memakai kunci TypeSafe terpisah yang disimpan di Keychain. Aktifkan Deteksi otomatis di panel Asisten untuk mengirim teks audio sistem baru ke Jev. Biaya TypeSafe dapat berlaku. Tanya manual tidak memerlukan Jev.")
+            .font(.caption).foregroundStyle(.secondary)
+        Link("Panduan TypeSafe ↗", destination: URL(string: "https://docs.typesafe.ai/")!)
+    }
+
+    private func store(_ value: String) {
+        app.automatic = false
+        do {
+            try Keychain.store(value, as: "Jev")
+            saved = !value.isEmpty
+            key = ""
+            status = saved ? "Kunci Jev disimpan. Deteksi otomatis masih mati." : "Kunci Jev dihapus."
         } catch { status = error.localizedDescription }
     }
 }
@@ -228,7 +267,7 @@ private struct ChatGPTSettings: View {
             Text(account.error).foregroundStyle(.red).font(.caption)
         }
         Link("Kelola pemakaian ChatGPT ↗", destination: ChatGPTAccount.usage)
-        Text("Tanpa kunci API atau Jev. Sela tidak bisa membedakan kuota paket dan kredit ChatGPT. Periksa pemakaian dan nonaktifkan biaya ekstra di akun. Jika tidak bisa dipastikan, biarkan AI mati.").font(.caption)
+        Text("Login ChatGPT tidak memerlukan kunci API OpenAI. Sela tidak bisa membedakan kuota paket dan kredit ChatGPT. Periksa pemakaian dan nonaktifkan biaya ekstra di akun. Jika tidak bisa dipastikan, biarkan AI mati.").font(.caption)
         if !account.models.isEmpty {
             Toggle("Saya sudah memastikan kredit berbayar tidak akan digunakan", isOn: $account.confirmed)
                 .onChange(of: account.confirmed) { _, enabled in if !enabled { app.ai = false } }

@@ -1,17 +1,15 @@
-## Strict Free untuk Mac Apple Silicon
+## ChatGPT + Jev untuk Mac Apple Silicon
 
-Unduh **Sela-macOS.zip** dari Assets. Ekstrak dan pindahkan Sela.app ke Applications. Memerlukan macOS 14 atau lebih baru. Versi pratinjau ini ditandatangani secara lokal dan belum dinotarisasi Apple.
+Unduh **Sela-macOS.zip** dari Assets, ekstrak, lalu pindahkan Sela.app ke Applications. Untuk macOS 14 atau lebih baru. Versi pratinjau ini memakai tanda tangan lokal dan belum dinotarisasi Apple.
 
-**Strict Free aktif secara bawaan**, termasuk setelah pembaruan dari v0.2.0. Sakelar Asisten AI tetap mati sampai kamu menyalakannya. DevKit belum bisa memastikan setiap permintaan memakai kuota paket saja, jadi Strict Free memblokir ChatGPT sekalipun ada sesi Pro. Gemini, API OpenAI, Jev, dan model cloud Ollama juga diblokir. Transkripsi dan catatan tetap berfungsi tanpa Ollama.
+**ChatGPT + Jev menjadi mode utama.** Ollama tidak diperlukan untuk mode ini. Sela mempertahankan pilihan Strict Free yang diaktifkan secara eksplisit di v0.3.0. Jika kamu sebelumnya hanya memakai pengaturan bawaan, periksa mode setelah memperbarui. Asisten AI dan deteksi otomatis selalu mati saat aplikasi dibuka.
 
-### Menyiapkan AI lokal
+1. Buka **Pengaturan → Asisten**. Pastikan Strict Free mati, pilih ChatGPT, lalu **Sign in with ChatGPT**. Masuk dengan akun Pro di browser, beri izin berbagi paket dan pilih model yang tersedia. Periksa [pemakaian dan kredit ChatGPT](https://chatgpt.com/settings/usage) sebelum memberi konfirmasi di Sela.
+2. Pilih **Deteksi pertanyaan → Jev · TypeSafe** dan simpan kunci API Jev di Keychain. Kunci ini hanya diperlukan untuk deteksi Jev. Kamu juga bisa memilih deteksi lokal atau bertanya manual.
+3. Aktifkan **Asisten AI**. Nyalakan **Deteksi otomatis · Jev** secara terpisah setelah mendapat izin peserta. Pilih audio Sistem untuk menangkap suara lawan bicara.
 
-1. Instal [Ollama untuk Mac](https://ollama.com/download/mac). Tutup aplikasi Ollama bila sedang berjalan.
-2. Buka Terminal, jalankan `OLLAMA_NO_CLOUD=1 ollama serve` dan biarkan berjalan. Di tab Terminal lain, jalankan `ollama pull qwen3:1.7b` sekali. Ollama dan bobot model diunduh terpisah.
-3. Buka **Pengaturan → Asisten → Strict Free**. Klik **Periksa ulang** dan pilih model lokal yang tersedia. Aktifkan Asisten AI di jendela utama.
+Jev menilai teks baru dari audio sistem. Pertanyaan yang terdeteksi memicu saran ChatGPT dengan konteks percakapan dan referensi sesi. Kegagalan Jev menghentikan deteksi otomatis. Tanya manual tetap tersedia. Sela tidak mengirim jawaban ke peserta.
 
-Sela memeriksa status cloud dan daftar model sebelum setiap permintaan. Jika verifikasi gagal, AI berhenti tanpa mengirim teks ke layanan alternatif. Gunakan server Ollama resmi tepercaya di Mac ini. [Panduan konfigurasi permanen](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
+**Biaya dan privasi.** Jev memakai layanan TypeSafe yang dapat dikenai biaya terpisah. Login ChatGPT tidak memerlukan kunci API OpenAI. Dukungan akun dan aplikasi bergantung pada OpenAI. Sela tidak dapat memastikan penggunaan kuota paket atau kredit ChatGPT. Tidak ada peralihan otomatis ke API berbayar. **Strict Free** tetap tersedia di Pengaturan untuk memblokir AI cloud dan memakai Ollama lokal. Transkripsi lokal tetap berfungsi tanpa layanan AI.
 
-Mematikan Strict Free perlu konfirmasi dan mengembalikan mode standar yang dapat memakai layanan berbayar. Perubahan mode mematikan AI dan membatalkan pekerjaan yang masih berjalan. Teks yang sudah terkirim tidak dapat ditarik kembali.
-
-Rilis eksperimen pribadi nonkomersial sesuai [lisensi DevKit](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/0a36fefeb913055c8c7a1a29b63d82b96b2e841a/LICENSE). Minta izin peserta sebelum melakukan transkripsi. Audio rapat langsung dan akun ChatGPT Pro asli belum diuji.
+Uji login, deteksi Jev, dan jawaban ChatGPT memakai simulasi. Akun Pro, kunci Jev, penagihan, dan panggilan rapat sungguhan belum diuji. Untuk eksperimen pribadi nonkomersial sesuai [lisensi DevKit](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/0a36fefeb913055c8c7a1a29b63d82b96b2e841a/LICENSE).
