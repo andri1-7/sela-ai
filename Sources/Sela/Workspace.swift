@@ -6,6 +6,7 @@ import SelaCore
 @MainActor
 final class Workspace: ObservableObject {
     enum Phase: String {
+        case standby = "Menunggu percakapan"
         case idle = "Siap", loading = "Memuat model…", live = "Aktif", paused = "Dijeda"
         case finishing = "Menyelesaikan…", importing = "Mengimpor…"
     }
@@ -35,7 +36,11 @@ final class Workspace: ObservableObject {
     @Published var ai = false {
         didSet {
             cancelAI()
-            if !ai { automatic = false; translation = "" }
+            if !ai {
+                automatic = false
+                translation = ""
+                monitor?.useAssistant = false
+            }
         }
     }
     @Published var automatic = false { didSet { resetAuto() } }
@@ -46,11 +51,23 @@ final class Workspace: ObservableObject {
     @Published var showSettings = false
     @Published var showHistory = false
     @Published var confirmStart = false
+    @Published var showMonitor = false
+    @Published private(set) var monitor: MonitorOptions?
+    @Published private(set) var pendingSummaries: Set<UUID> = []
+    private var summaries: [UUID: Task<Void, Never>] = [:]
+    private var clock = ConversationClock()
+    private var finishing: Task<Void, Never>?
+    var monitoring: Bool { monitor != nil }
+    var monitorStatus: String {
+        guard monitoring else { return "Sela OFF" }
+        let state = phase == .live ? "Mencatat" : phase.rawValue
+        return "Sela ON · " + state
+    }
     private var archive: Archive?
     private var autosave: Task<Void, Never>?
     private let transcriber = Transcriber()
     private var capture: AudioCapture?
-    private var streamEnd: AsyncStream<AudioChunk>.Continuation?
+    private var streamEnd: AsyncStream<CaptureEvent>.Continuation?
     private var worker: Task<Void, Never>?
     private var startTime: TimeInterval?
     private var operation: Task<Void, Never>?
@@ -65,11 +82,18 @@ final class Workspace: ObservableObject {
     var configurable: Bool { idle || phase == .paused }
     var elapsed: Int {
         guard let startTime else { return meeting.duration }
-        return max(0, Int(ProcessInfo.processInfo.systemUptime - startTime))
+        let time = ProcessInfo.processInfo.systemUptime - startTime
+        if monitoring { return clock.active ? clock.elapsed(at: time) : 0 }
+        return max(0, Int(time))
     }
 
-    init() {
+    init(store: Archive? = nil) {
         do {
+            if let store {
+                archive = store
+                history = try store.all()
+                return
+            }
             let folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                      appropriateFor: nil, create: true)
                 .appendingPathComponent("Sela", isDirectory: true)
@@ -133,12 +157,33 @@ final class Workspace: ObservableObject {
         } catch { message = error.localizedDescription }
     }
 
-    func start() {
+    func prepareMonitor(_ options: MonitorOptions) -> Bool {
+        guard idle, archive != nil, save() else {
+            message = "Riwayat tidak tersedia. Periksa penyimpanan sebelum menyalakan Sela."
+            return false
+        }
+        cancelAI()
+        automatic = false
+        translation = ""
+        context = ""
+        clock = ConversationClock()
+        monitor = options
+        if !ai || !options.summarize { monitor?.useAssistant = false }
+        return true
+    }
+
+    func start(monitoring options: MonitorOptions? = nil) {
         guard configurable else { return }
+        if let options, !prepareMonitor(options) { return }
         let resume = phase == .paused
         resetAuto()
         resetTranslation()
-        let settings = prefs
+        var settings = prefs
+        if let sources = options?.sources {
+            settings.mic = sources.mic
+            settings.system = sources.system
+            settings.bundle = sources.bundle
+        }
         phase = .loading
         message = ""
         operation = Task {
@@ -147,8 +192,8 @@ final class Workspace: ObservableObject {
                 try Task.checkCancellation()
                 let id = UUID()
                 sessionID = id
-                let (chunks, end) = AsyncStream<AudioChunk>.makeStream(bufferingPolicy: .bufferingOldest(32))
-                let audio = AudioCapture(deliver: { chunk in
+                let (chunks, end) = AsyncStream<CaptureEvent>.makeStream(bufferingPolicy: .bufferingOldest(32))
+                let audio = AudioCapture(monitor: options != nil, deliver: { chunk in
                     if case .dropped = end.yield(chunk) {
                         Task { @MainActor in
                             if self.sessionID == id { self.message = "Audio tertinggal. Sebagian audio terlewat. Coba model Tiny." }
@@ -167,7 +212,7 @@ final class Workspace: ObservableObject {
                         self.stop()
                     }
                 })
-                let offset = Double(meeting.duration)
+                let offset = options == nil ? Double(meeting.duration) : 0
                 let origin: TimeInterval
                 do {
                     origin = try await audio.start(mic: settings.mic, system: settings.system, bundle: settings.bundle, offset: offset)
@@ -180,17 +225,24 @@ final class Workspace: ObservableObject {
                 capture = audio
                 streamEnd = end
                 startTime = origin
-                phase = .live
+                phase = monitoring ? .standby : .live
                 worker = Task {
-                    for await chunk in chunks {
-                        do {
-                            if let line = try await transcriber.decode(chunk, language: settings.language) {
-                                append(line, start: chunk.start)
-                            }
-                        } catch { message = "Transkripsi: \(error.localizedDescription)" }
+                    for await event in chunks {
+                        switch event {
+                        case .tick(let time):
+                            checkForSilence(at: time)
+                        case .audio(let chunk):
+                            do {
+                                guard let line = try await transcriber.decode(chunk, language: settings.language,
+                                                                              monitor: options != nil) else { continue }
+                                if options != nil { receiveSpeech(line, chunk: chunk) }
+                                else { append(line, start: chunk.start) }
+                            } catch { message = "Transkripsi: \(error.localizedDescription)" }
+                        }
                     }
                 }
             } catch {
+                monitor = nil
                 phase = resume ? .paused : .idle
                 if !Task.isCancelled {
                     message = "\(error.localizedDescription) Periksa jaringan saat unduhan pertama dan izin audio macOS."
@@ -200,25 +252,117 @@ final class Workspace: ObservableObject {
         }
     }
 
+    func checkForSilence(at time: Double) {
+        if clock.expired(at: time) { finishConversation() }
+    }
+
+    func receiveSpeech(_ raw: Line, chunk: AudioChunk) {
+        guard monitoring else { return }
+        checkForSilence(at: chunk.start)
+        if !clock.active {
+            guard save() else { stop(); return }
+            clearConversationJobs()
+            var fresh = Meeting()
+            if let startTime {
+                let delay = ProcessInfo.processInfo.systemUptime - startTime - chunk.start
+                fresh.date = Date().addingTimeInterval(-max(0, delay))
+            }
+            fresh.title = "Percakapan " + fresh.date.formatted(date: .abbreviated, time: .shortened)
+            meeting = fresh
+            panel = 0
+            if phase == .standby { phase = .live }
+        }
+        var line = raw
+        line.seconds = clock.record(start: chunk.start, end: chunk.end)
+        meeting.duration = clock.elapsed(at: clock.last ?? chunk.end)
+        append(line, start: chunk.start)
+    }
+
+    private func finishConversation() {
+        guard let options = monitor, let duration = clock.finish() else { return }
+        clearConversationJobs()
+        context = ""
+        meeting.duration = duration
+        if phase != .finishing { phase = .standby }
+        let summarize = options.summarize && meeting.summary.isEmpty
+        if summarize {
+            meeting.summary = meeting.localHighlights
+            panel = 2
+        }
+        guard save() else { stop(); return }
+        guard summarize, ai, options.useAssistant, phase == .standby else { return }
+        improveSummary(meeting)
+    }
+
+    // The next conversation can begin during generation. Keep the local result
+    // durable, and never replace a later session or restore a deleted record.
+    private func improveSummary(_ snapshot: Meeting) {
+        let id = snapshot.id
+        let client = assistant()
+        let language = prefs.summaryLanguage
+        pendingSummaries.insert(id)
+        summaries[id] = Task {
+            defer { summaries[id] = nil; pendingSummaries.remove(id) }
+            do {
+                try Task.checkCancellation()
+                let result = try await client.summarize(snapshot.lines, language: language)
+                guard !Task.isCancelled, ai, monitor?.useAssistant == true else { return }
+                if meeting.id == id {
+                    if meeting.applySummary(result, for: snapshot) { save() }
+                } else if let index = history.firstIndex(where: { $0.id == id }), let archive {
+                    var previous = history[index]
+                    guard previous.applySummary(result, for: snapshot) else { return }
+                    try archive.save(previous)
+                    history[index] = previous
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                message = "Ringkasan AI gagal. Sorotan lokal tetap tersimpan. " + error.localizedDescription
+                ai = false
+                if prefs.provider == .chatGPT { chatGPT.invalidate(message) }
+            }
+        }
+    }
+
     func stop(pause: Bool = false) {
-        if phase == .loading || phase == .importing { operation?.cancel(); return }
+        if phase == .loading || phase == .importing {
+            if monitoring { ai = false }
+            operation?.cancel()
+            return
+        }
         if phase == .paused { phase = .idle; save(); return }
-        guard phase == .live else { return }
-        meeting.duration = elapsed
-        startTime = nil
+        guard phase == .live || phase == .standby else { return }
+        let wasMonitoring = monitoring
+        if wasMonitoring {
+            ai = false
+        } else {
+            meeting.duration = elapsed
+            startTime = nil
+        }
         phase = .finishing
-        Task {
+        finishing = Task {
             await capture?.stop()
             streamEnd?.finish()
             await worker?.value
+            if wasMonitoring { finishConversation() }
+            monitor = nil
+            startTime = nil
             capture = nil
             worker = nil
             streamEnd = nil
             sessionID = UUID()
             levels = Array(repeating: 0.05, count: 36)
-            phase = pause ? .paused : .idle
+            phase = pause && !wasMonitoring ? .paused : .idle
             save()
+            finishing = nil
         }
+    }
+
+    func finishBeforeQuit() async {
+        ai = false
+        stop()
+        await finishing?.value
+        save()
     }
 
     func importFile() {
@@ -281,19 +425,29 @@ final class Workspace: ObservableObject {
         verification?.cancel()
         verification = nil
         checkingLocal = false
+        summaries.values.forEach { $0.cancel() }
+        summaries.removeAll()
+        pendingSummaries.removeAll()
+        clearConversationJobs()
+        resetAuto()
+        resetTranslation()
+    }
+
+    private func clearConversationJobs() {
+        questions.discardPending()
+        sharing.clearContext()
         aiJobs.values.forEach { $0.cancel() }
         aiJobs.removeAll()
         jobKinds.removeAll()
         suggestionID = nil
         reply = ""
         busy = ""
-        resetAuto()
-        resetTranslation()
     }
 
     var needsChatGPTSetup: Bool { prefs.provider == .chatGPT && !chatGPT.ready }
 
     func enableAI() {
+        guard phase != .finishing else { return }
         if needsChatGPTSetup { showSettings = true; return }
         guard prefs.strictFree else { ai = true; return }
         guard !checkingLocal else { return }

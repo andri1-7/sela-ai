@@ -9,6 +9,48 @@ struct LanguageChoices: View {
     }
 }
 
+struct MonitorSetup: View {
+    @EnvironmentObject var app: Workspace
+    @State private var options = MonitorOptions()
+    @State private var consent = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label("Sela ON", systemImage: "waveform.circle.fill")
+                .font(.title2.bold()).foregroundStyle(Color.sea)
+            Text("Sela memantau seluruh audio Mac, termasuk aplikasi lain dan semua tab browser. Pemantauan tetap berjalan saat jendela ditutup. Matikan dari menu bar untuk berhenti.")
+            Text("Ucapan memulai sesi baru. Setelah 3 menit tanpa ucapan, Sela menyimpan sesi dan kembali menunggu. Musik dan notifikasi disaring sebisanya. Suara dari video juga bisa tercatat.")
+                .font(.callout).foregroundStyle(.secondary)
+            Divider()
+            Toggle("Sertakan mikrofon saya", isOn: $options.microphone)
+            Toggle("Ringkas otomatis setelah sesi", isOn: $options.summarize)
+            if options.summarize {
+                Text("Sela menyimpan sorotan dari transkrip di Mac, termasuk saat AI mati.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if app.ai {
+                    Toggle("Tambahkan ringkasan AI · \(app.prefs.strictFree ? "Ollama lokal" : app.prefs.providerName)", isOn: $options.useAssistant)
+                    Text(app.prefs.strictFree ? "Transkrip setiap sesi diproses oleh model lokal." : "Jika dipilih, seluruh transkrip setiap sesi dikirim otomatis ke penyedia AI. Kuota atau biaya dapat berlaku.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Untuk ringkasan AI, aktifkan Asisten AI sebelum menyalakan Sela.").font(.caption)
+                }
+            }
+            Text("Audio mentah tidak disimpan. Riwayat teks tersimpan di Mac. Deteksi pertanyaan dan terjemahan dimulai dalam keadaan mati.")
+                .font(.caption).foregroundStyle(.secondary)
+            Divider()
+            Toggle("Saya memiliki izin untuk memproses percakapan yang tertangkap.", isOn: $consent)
+            HStack {
+                Spacer()
+                Button("Batal") { app.showMonitor = false }.keyboardShortcut(.cancelAction)
+                Button("Nyalakan Sela") {
+                    app.showMonitor = false
+                    app.start(monitoring: options)
+                }.buttonStyle(.borderedProminent).disabled(!consent || !app.idle)
+            }
+        }.padding(24).frame(width: 500).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject var app: Workspace
     @State private var applications: [String: String] = [:]
@@ -24,6 +66,11 @@ struct SettingsView: View {
                 Button("Selesai") { app.showSettings = false }
             }.padding(.horizontal, 20).padding(.top, 20)
             Form {
+                if app.monitoring {
+                    Section("Sela ON") {
+                        Text("Pemantauan memakai seluruh audio sistem. Pilihan sumber di bawah hanya berlaku untuk rapat manual. Matikan Sela sebelum mengubah sumber.")
+                    }
+                }
                 Section("Transkripsi di Mac") {
                     Picker("Model Whisper", selection: $app.prefs.model) {
                         Text("Tiny · ringan").tag("tiny")

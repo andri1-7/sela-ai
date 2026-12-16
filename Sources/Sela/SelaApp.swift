@@ -2,8 +2,29 @@ import SwiftUI
 import AppKit
 import SelaCore
 
+@MainActor
+final class Lifecycle: NSObject, NSApplicationDelegate {
+    weak var workspace: Workspace?
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let workspace else { return .terminateNow }
+        guard workspace.monitoring || workspace.phase == .live || workspace.phase == .finishing else {
+            workspace.save()
+            return .terminateNow
+        }
+        Task {
+            await workspace.finishBeforeQuit()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+}
+
 @main
 struct SelaApp: App {
+    @NSApplicationDelegateAdaptor(Lifecycle.self) private var lifecycle
     @StateObject private var app = Workspace()
 
     var body: some Scene {
@@ -15,7 +36,9 @@ struct SelaApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     app.save()
                 }
+                .onAppear { lifecycle.workspace = app }
                 .onDisappear {
+                    guard !app.monitoring else { return }
                     app.ai = false
                     app.stop()
                     app.save()
@@ -31,8 +54,14 @@ struct SelaApp: App {
                 Button("Pengaturan…") { app.showSettings = true }.keyboardShortcut(",")
             }
         }
-        MenuBarExtra("Sela", systemImage: app.phase == .live ? "waveform.circle.fill" : "waveform") {
+        MenuBarExtra {
             Tray().environmentObject(app)
+        } label: {
+            if app.monitoring {
+                Text(app.phase == .live ? "Sela ON • REC" : "Sela ON")
+            } else {
+                Label("Sela", systemImage: app.phase == .live ? "waveform.circle.fill" : "waveform")
+            }
         }
     }
 }
@@ -46,10 +75,20 @@ struct Tray: View {
             openWindow(id: "workspace")
             NSApp.activate(ignoringOtherApps: true)
         }
-        if app.phase == .live {
-            Button("Jeda transkripsi") { app.stop(pause: true) }
-        }
-        if !app.idle {
+        if app.monitoring {
+            Text(app.monitorStatus)
+            Text(app.monitor?.microphone == true ? "Seluruh sistem + mikrofon" : "Seluruh audio sistem")
+            Button("Matikan Sela") { app.stop() }.disabled(app.phase == .finishing)
+        } else if app.idle {
+            Button("Nyalakan Sela…") {
+                openWindow(id: "workspace")
+                NSApp.activate(ignoringOtherApps: true)
+                app.showMonitor = true
+            }.disabled(app.showSettings || app.showHistory)
+        } else {
+            if app.phase == .live {
+                Button("Jeda transkripsi") { app.stop(pause: true) }
+            }
             Button("Hentikan") { app.stop() }
         }
         if app.ai { Button("Matikan AI") { app.ai = false } }
@@ -121,6 +160,7 @@ struct WorkspaceView: View {
         .foregroundStyle(Color.ink)
         .background(Color.white)
         .tint(.sea)
+        .sheet(isPresented: $app.showMonitor) { MonitorSetup() }
         .sheet(isPresented: $app.showHistory) { HistoryView() }
         .sheet(isPresented: $app.showSettings) { SettingsView() }
         .onChange(of: app.meeting.id) { _, _ in manual = ""; task = ""; input = "" }
@@ -188,9 +228,15 @@ struct WorkspaceView: View {
                     .foregroundStyle(Color.quiet)
             }
             Spacer()
-            Label("Transkripsi lokal", systemImage: "checkmark.shield")
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.sea)
-                .padding(.horizontal, 13).padding(.vertical, 7).background(Color.wash, in: Capsule())
+            Toggle(isOn: Binding(get: { app.monitoring }, set: { enabled in
+                if enabled { app.showMonitor = true } else { app.stop() }
+            })) {
+                Text(app.monitoring ? app.monitorStatus : "Sela OFF")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.sea)
+            }
+            .toggleStyle(.switch)
+            .disabled((!app.idle && !app.monitoring) || app.phase == .finishing)
+            .help("Mulai sesi otomatis untuk seluruh audio Mac")
             Button { app.export(transcriptOnly: true) } label: { Image(systemName: "arrow.down.to.line") }
                 .help("Unduh transkrip dan terjemahan").disabled(app.meeting.lines.isEmpty)
         }.padding(.horizontal, 28).padding(.vertical, 19)
@@ -215,7 +261,7 @@ struct WorkspaceView: View {
                 VStack(spacing: 13) {
                     Image(systemName: "waveform").font(.system(size: 34)).foregroundStyle(Color.sea)
                     Text(app.idle ? "Siap mencatat" : app.phase.rawValue).font(.title3.bold())
-                    Text(app.idle ? "Mulai rapat, impor rekaman, atau tambahkan teks di bawah." : "Audio diproses dalam potongan pendek.")
+                    Text(app.phase == .standby ? "Sela akan mulai saat mendeteksi ucapan." : (app.idle ? "Nyalakan Sela untuk sesi otomatis atau mulai rapat manual." : "Audio diproses dalam potongan pendek."))
                         .foregroundStyle(Color.quiet).multilineTextAlignment(.center)
                     if app.idle {
                         Button("Impor audio atau video…") { app.importFile() }.buttonStyle(Chip())
@@ -303,9 +349,12 @@ struct WorkspaceView: View {
                     TextEditor(text: $app.meeting.notes).font(.body).frame(minHeight: 175)
                         .padding(9).background(.white, in: RoundedRectangle(cornerRadius: 12))
                 case 2:
+                    if app.pendingSummaries.contains(app.meeting.id) {
+                        HStack { ProgressView().controlSize(.small); Text("Menyusun ringkasan AI…") }
+                    }
                     Text(app.meeting.summary.isEmpty ? "Belum ada ringkasan." : app.meeting.summary).textSelection(.enabled)
                     Button("Buat ringkasan…") { confirmSummary = true }
-                        .disabled(!app.ai || app.meeting.lines.isEmpty || !app.busy.isEmpty)
+                        .disabled(!app.ai || app.meeting.lines.isEmpty || !app.busy.isEmpty || app.pendingSummaries.contains(app.meeting.id))
                 default:
                     ForEach($app.meeting.tasks) { $item in
                         HStack {
@@ -403,7 +452,14 @@ struct WorkspaceView: View {
                 }
             }.frame(height: 28)
             Spacer()
-            if app.configurable {
+            if let options = app.monitor {
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(options.microphone ? "Seluruh sistem + mikrofon" : "Seluruh audio sistem")
+                    Text(options.summarize ? (options.useAssistant ? "Ringkasan AI · 3 menit hening" : "Sorotan lokal · 3 menit hening") : "Tanpa ringkasan · 3 menit hening")
+                        .font(.caption).foregroundStyle(Color.quiet)
+                }
+                Button("Matikan Sela") { app.stop() }.buttonStyle(Chip()).disabled(app.phase == .finishing)
+            } else if app.configurable {
                 Toggle("Mikrofon", isOn: $app.prefs.mic)
                 Toggle("Sistem", isOn: $app.prefs.system)
                 Button(app.idle ? "Mulai rapat" : "Lanjutkan") { app.confirmStart = true }
@@ -416,7 +472,7 @@ struct WorkspaceView: View {
                 ProgressView().controlSize(.small)
                 Text(app.phase.rawValue)
             }
-            if !app.idle && app.phase != .finishing {
+            if !app.monitoring && !app.idle && app.phase != .finishing {
                 Button(app.phase == .loading || app.phase == .importing ? "Batalkan" : "Selesai") { app.stop() }
                     .buttonStyle(Chip())
             }

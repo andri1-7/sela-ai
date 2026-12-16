@@ -4,13 +4,25 @@ Sela adalah aplikasi SwiftUI untuk mencatat rapat. Tampilan **Workspace** menemp
 
 ## Unduh Sela
 
-Unduh [Sela-macOS.zip v0.4.0](https://github.com/andri1-7/sela-ai/releases/tag/v0.4.0), ekstrak, lalu pindahkan Sela.app ke Applications. Mac Apple Silicon, macOS 14+. Aplikasi memakai tanda tangan ad hoc tanpa notarisasi Apple. Node.js sudah termasuk dalam arsip.
+Unduh [Sela-macOS.zip v0.5.0](https://github.com/andri1-7/sela-ai/releases/tag/v0.5.0), ekstrak, lalu pindahkan Sela.app ke Applications. Mac Apple Silicon, macOS 14+. Aplikasi memakai tanda tangan ad hoc tanpa notarisasi Apple. Node.js sudah termasuk dalam arsip.
 
 **Rilis eksperimen pribadi nonkomersial.** [Lisensi DevKit OpenAI](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/0a36fefeb913055c8c7a1a29b63d82b96b2e841a/LICENSE) mengecualikan penggunaan atau pengembangan untuk kepentingan bisnis, pemberi kerja, atau klien tanpa perjanjian tertulis terpisah. Lisensi dan pemberitahuan dependensi disertakan dalam `Contents/Resources/Licenses`.
 
+## Sela ON untuk semua aplikasi
+
+Sela dimulai dalam keadaan OFF. Untuk mencatat percakapan tanpa memilih aplikasi, gunakan sakelar **Sela OFF** di bagian atas jendela atau **Nyalakan Sela…** di menu bar. Pastikan peserta memberi izin sebelum menyalakannya. Beri izin Perekaman Layar & Audio Sistem di macOS. Pengunduhan pertama model WhisperKit memerlukan internet. Pilihan sumber rapat manual tetap tersimpan.
+
+- **Menunggu percakapan** berarti Sela sudah menerima audio sistem dari semua aplikasi yang bisa ditangkap macOS. Mikrofon mati secara bawaan di mode ini. Pilih **Sertakan mikrofon saya** bila perlu. Menutup jendela utama tidak menghentikan pemantauan. Periksa indikator **Sela ON** di menu bar.
+- **Mencatat** dimulai saat WhisperKit mengenali ucapan. Sela memberi sesi baru judul berdasarkan waktu, menyimpan transkrip di Mac dan memulai penanda waktu dari nol. Bunyi singkat, teks nonverbal dan hasil transkripsi berkeyakinan rendah disaring. Lagu, iklan atau video yang berisi ucapan masih bisa memulai sesi. Audio terlindungi dan percakapan yang pelan atau sangat pendek bisa terlewat.
+- **Setelah tiga menit tanpa ucapan** sesi ditutup dan Sela kembali menunggu. Jeda penutup tidak dihitung dalam durasi rapat. Percakapan dari beberapa aplikasi dalam satu rentang waktu masuk ke sesi yang sama. Ucapan yang berlanjut setelah batas hening memulai sesi baru.
+- **Ringkas otomatis** aktif secara bawaan. Tanpa AI, Sela memilih hingga lima kutipan berbeda dengan waktu dan sumber, memprioritaskan keputusan, tenggat dan tindakan. Sorotan lokal disimpan terlebih dahulu. Matikan opsi ini untuk menyimpan transkrip saja.
+- **Ringkasan AI** perlu persetujuan khusus. Aktifkan Asisten AI sebelum Sela ON dan pilih **Tambahkan ringkasan AI** di dialog. Seluruh transkrip setiap sesi otomatis diproses oleh penyedia AI setelah jeda tiga menit. Jika memakai layanan cloud, teks keluar dari Mac dan kuota atau biaya dapat berlaku. Dalam Strict Free hanya Ollama lokal yang digunakan. Jika AI gagal atau dimatikan, sorotan lokal tetap tersedia. Persetujuan ringkasan AI berakhir jika AI dimatikan atau penyedia diganti. Nyalakan ulang mode Sela ON untuk memberi izin baru.
+- Deteksi pertanyaan, terjemahan, dan referensi sesi direset saat mulai memantau. Aktifkan fitur yang diinginkan secara terpisah. Saat jeda memisahkan sesi, konteks jawaban sebelumnya dibersihkan.
+- **Matikan Sela** dari menu bar atau jendela utama untuk berhenti. Sela menyelesaikan potongan audio yang masih diproses, menyimpan hasil lokal, lalu menghentikan AI. Permintaan yang sudah terkirim tidak bisa ditarik kembali. Lihat sesi di Riwayat setelah OFF. Jika hanya perlu satu aplikasi, gunakan **Mulai rapat** secara manual.
+
 ## ChatGPT + Jev (mode utama)
 
-**Sela v0.4.0 tidak memerlukan Ollama untuk mode utama.** Pengaturan baru memakai ChatGPT untuk jawaban dan Jev untuk deteksi pertanyaan. Jika versi sebelumnya belum menyimpan pilihan mode secara eksplisit, aplikasi beralih ke pilihan baru ini. Pilihan Strict Free yang tersimpan tetap berlaku. Asisten AI dan deteksi otomatis selalu mati saat aplikasi dibuka.
+**Sela v0.5.0 tidak memerlukan Ollama untuk mode utama.** Pengaturan baru memakai ChatGPT untuk jawaban dan Jev untuk deteksi pertanyaan. Jika versi sebelumnya belum menyimpan pilihan mode secara eksplisit, aplikasi beralih ke pilihan baru ini. Pilihan Strict Free yang tersimpan tetap berlaku. Asisten AI dan deteksi otomatis selalu mati saat aplikasi dibuka.
 
 1. Buka **Pengaturan (⌘,) → Asisten**. Jika Strict Free aktif, matikan dan konfirmasi kemungkinan biaya. Pilih **Penyedia jawaban → ChatGPT**.
 2. Klik **Sign in with ChatGPT**, masuk dengan akun Pro di browser, setujui akses paket dan pilih model. Bila perlu, klik **Izinkan akses paket**. OpenAI menentukan kelayakan akun dan aplikasi. Login saja belum menjamin hak memakai model.
@@ -48,7 +60,7 @@ open dist/Sela.app
 
 Build mengambil [DevKit](https://github.com/openai/sign-in-with-chatgpt-devkit) pada revisi tetap, memakai lockfile npm dan memverifikasi SHA-256 arsip Node.js arm64. Script membuat aplikasi dengan tanda tangan lokal dan arsip ZIP. Belum ada notarization Apple. Gunakan bundle aplikasi untuk izin mikrofon dan Keychain. Saat memperbarui build, macOS mungkin meminta izin ulang. File [index.html](index.html) adalah demo web lama dengan contoh statis.
 
-## Mulai menggunakan Sela
+## Rapat manual dan impor
 
 1. Klik judul untuk menamai rapat. Di pengaturan, pilih model WhisperKit multilingual. Mulai dari **Base** di Mac dengan RAM 8 GB. Coba Tiny jika tertinggal atau Small untuk membandingkan akurasi.
 2. Pilih **Mikrofon** untuk suara sendiri, **Sistem** untuk suara Mac, atau keduanya. Pengaturan juga bisa membatasi audio sistem ke satu aplikasi yang sedang berjalan. Jika memakai Teams Web atau Google Meet, pilih browser atau seluruh sistem. Filter browser bisa mencakup tab lain. Gunakan headphone untuk mengurangi gema.
@@ -67,6 +79,9 @@ Build mengambil [DevKit](https://github.com/openai/sign-in-with-chatgpt-devkit) 
 - Ikuti aturan rapat dan interview. Aplikasi lain, peramban, audio terlindungi, atau kebijakan perangkat dapat membatasi capture. Belum ada pemisahan per tab, identifikasi otomatis setiap pembicara, atau sinkronisasi kalender.
 
 ## Pengujian
+
+Tes pemantauan mencakup batas 180 detik, sumber tumpang tindih, penyaringan teks nonverbal, ringkasan lokal, dan penolakan hasil AI yang sudah tidak sesuai. Tes macOS memakai baris sintetis dan SQLite dalam memori untuk menjalankan pergantian sesi, penghentian, dan pencabutan persetujuan tanpa membuka mikrofon.
+
 
 `./Scripts/bridge.sh` membangun penghubung lokal dan menguji enkripsi, persetujuan serta batas penggunaan dengan akun simulasi. Build aplikasi juga menjalankan tes komunikasi Swift dengan DevKit terbundel tanpa kredensial. Tes simulasi tambahan memeriksa alur Jev → ChatGPT, penolakan tanpa kunci, dan hasil deteksi yang tiba di luar urutan. Login nyata dan tagihan akun tidak diuji.
 

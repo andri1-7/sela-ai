@@ -7,6 +7,12 @@ struct AudioChunk {
     let source: String
     let start: Double
     let samples: [Float]
+    var end: Double = 0
+}
+
+enum CaptureEvent {
+    case audio(AudioChunk)
+    case tick(Double)
 }
 
 private let pcmSettings: [String: Any] = [
@@ -68,12 +74,16 @@ final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureA
     private var origin: TimeInterval = 0
     private var lastLevel: TimeInterval = 0
     private var remoteName = "Sistem"
-    private let deliver: (AudioChunk) -> Void
+    private var timer: DispatchSourceTimer?
+    private var lastBuffer: [Double?] = [nil, nil]
+    private let monitor: Bool
+    private let deliver: (CaptureEvent) -> Void
     private let level: (Float) -> Void
     private let failed: (Error) -> Void
 
-    init(deliver: @escaping (AudioChunk) -> Void, level: @escaping (Float) -> Void,
+    init(monitor: Bool, deliver: @escaping (CaptureEvent) -> Void, level: @escaping (Float) -> Void,
          failed: @escaping (Error) -> Void) {
+        self.monitor = monitor
         self.deliver = deliver
         self.level = level
         self.failed = failed
@@ -127,6 +137,13 @@ final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureA
         return queue.sync {
             origin = ProcessInfo.processInfo.systemUptime - offset
             running = true
+            if monitor {
+                let clock = DispatchSource.makeTimerSource(queue: queue)
+                clock.schedule(deadline: .now() + 1, repeating: 1)
+                clock.setEventHandler { [weak self] in self?.heartbeat() }
+                timer = clock
+                clock.resume()
+            }
             return origin
         }
     }
@@ -134,6 +151,8 @@ final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureA
     func stop() async {
         queue.sync {
             running = false
+            timer?.cancel()
+            timer = nil
             for i in 0...1 {
                 if let chunk = segments[i].flush() { emit(chunk, channel: i) }
             }
@@ -144,7 +163,25 @@ final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureA
     }
 
     private func emit(_ chunk: SpeechChunk, channel: Int) {
-        deliver(AudioChunk(source: channel == 0 ? "Saya" : remoteName, start: chunk.start, samples: chunk.samples))
+        if monitor && chunk.voicedSeconds < 0.35 { return }
+        deliver(.audio(AudioChunk(source: channel == 0 ? "Saya" : remoteName, start: chunk.start,
+                                  samples: chunk.samples, end: chunk.end)))
+    }
+
+    // Some system sources stop delivering buffers entirely when playback ends.
+    private func flushGap(_ channel: Int, at now: Double) {
+        guard let last = lastBuffer[channel], now - last > 0.6 else { return }
+        lastBuffer[channel] = nil
+        if let chunk = segments[channel].flush() { emit(chunk, channel: channel) }
+    }
+
+    private func heartbeat() {
+        guard running else { return }
+        let now = ProcessInfo.processInfo.systemUptime - origin
+        for channel in 0...1 { flushGap(channel, at: now) }
+        // Feed the timeout through the same ordered queue as audio. A pending
+        // utterance or a slow decoder cannot be overtaken by a timer callback.
+        deliver(.tick(segments.compactMap(\.pendingStart).min() ?? now))
     }
 
     private func accept(_ buffer: CMSampleBuffer, channel: Int) {
@@ -152,6 +189,10 @@ final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureA
         do {
             let samples = try readers[channel].read(buffer)
             let now = ProcessInfo.processInfo.systemUptime - origin
+            if monitor {
+                flushGap(channel, at: now)
+                lastBuffer[channel] = now
+            }
             if now - lastLevel > 0.08 {
                 lastLevel = now
                 level(samples.reduce(0) { max($0, abs($1)) })
@@ -199,13 +240,20 @@ final class Transcriber {
         }
     }
 
-    func decode(_ chunk: AudioChunk, language: String) async throws -> Line? {
+    func decode(_ chunk: AudioChunk, language: String, monitor: Bool = false) async throws -> Line? {
         guard let engine else { throw SelaError("Model belum siap.") }
         let automatic = language == "auto"
         let options = DecodingOptions(language: automatic ? nil : language, temperatureFallbackCount: 1,
                                       detectLanguage: automatic, skipSpecialTokens: true)
         let results = try await engine.transcribe(audioArray: chunk.samples, decodeOptions: options)
-        let text = results.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let pieces: [String]
+        if monitor {
+            pieces = results.flatMap { $0.segments }.filter {
+                SpeechFilter.accepts($0.text, silence: $0.noSpeechProb,
+                                     logProbability: $0.avgLogprob, compression: $0.compressionRatio)
+            }.map(\.text)
+        } else { pieces = results.map(\.text) }
+        let text = pieces.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         return Line(text, speaker: chunk.source, language: automatic ? (results.first?.language ?? "?") : language,
                     seconds: max(0, Int(chunk.start)))

@@ -57,6 +57,8 @@ package struct LiveSharing {
         allowedContext.removeAll()
     }
 
+    package mutating func clearContext() { allowedContext.removeAll() }
+
     package mutating func translate(enabled: Bool, from time: Double) {
         translateFrom = enabled ? time : .infinity
     }

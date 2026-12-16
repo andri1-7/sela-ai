@@ -68,6 +68,8 @@ package struct Meeting: Identifiable, Codable, Equatable {
 package struct SpeechChunk {
     package let samples: [Float]
     package let start: Double
+    package let end: Double
+    package let voicedSeconds: Double
 }
 
 // 16 kHz mono. Keep a short lead-in, prefer sentence breaks and cap memory
@@ -79,6 +81,8 @@ package struct Segmenter {
     private var beginning: Double = 0
     private let hz = 16_000
     package init() {}
+
+    package var pendingStart: Double? { voiced > 0 ? beginning : nil }
 
     package mutating func push(_ pcm: [Float], at time: Double) -> SpeechChunk? {
         guard !pcm.isEmpty else { return nil }
@@ -104,6 +108,8 @@ package struct Segmenter {
     package mutating func flush() -> SpeechChunk? {
         defer { samples = []; silence = 0; voiced = 0 }
         guard voiced >= 2400 else { return nil }
-        return SpeechChunk(samples: samples, start: beginning)
+        return SpeechChunk(samples: samples, start: beginning,
+                           end: beginning + Double(samples.count - silence) / Double(hz),
+                           voicedSeconds: Double(voiced) / Double(hz))
     }
 }
