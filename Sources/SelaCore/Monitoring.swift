@@ -42,6 +42,26 @@ package struct ConversationClock {
     }
 }
 
+/// Only veto recognizable non-speech. Unknown sounds and classifier failures
+/// fall through to Whisper so quiet voices are not discarded by default.
+package struct AcousticEvidence {
+    private var speech = false
+    private var nonSpeech = false
+    package init() {}
+    package var reject: Bool { nonSpeech && !speech }
+
+    package mutating func observe(_ label: String, confidence: Double) {
+        switch label {
+        case "speech", "conversation", "narration_or_monologue", "whispering", "child_speech":
+            if confidence >= 0.15 { speech = true }
+        case "music", "musical_instrument", "singing", "bell", "chime", "ding", "ding_dong",
+             "alarm", "ringtone", "telephone_bell_ringing", "beep", "beep_bleep", "notification":
+            if confidence >= 0.65 { nonSpeech = true }
+        default: break
+        }
+    }
+}
+
 package enum SpeechFilter {
     /// Combine Whisper confidence with suppression of non-verbal captions.
     /// Only used by background monitoring, never by manual capture or import.

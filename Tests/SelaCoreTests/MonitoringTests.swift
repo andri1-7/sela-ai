@@ -29,6 +29,20 @@ final class MonitoringTests: XCTestCase {
         XCTAssertEqual(clock.finish(), 2)
     }
 
+    func testMixedSpeechOverridesMusicOrAlert() {
+        for label in ["music", "singing", "ding", "ringtone", "bell"] {
+            var evidence = AcousticEvidence()
+            evidence.observe("unknown", confidence: 1)
+            evidence.observe(label, confidence: 0.5)
+            XCTAssertFalse(evidence.reject)
+            evidence.observe(label, confidence: 0.89)
+            XCTAssertTrue(evidence.reject)
+            evidence.observe("speech", confidence: 0.21)
+            evidence.observe(label, confidence: 0.99)
+            XCTAssertFalse(evidence.reject)
+        }
+    }
+
     func testNoiseGateAndLanguageCoverage() {
         for noise in ["", "♪", "🎵 song 🎵", "[Music]", "(notifikasi)", "Applause.", "..."] {
             XCTAssertFalse(SpeechFilter.accepts(noise, silence: 0, logProbability: -0.1, compression: 1))

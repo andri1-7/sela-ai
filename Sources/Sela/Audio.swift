@@ -242,6 +242,7 @@ final class Transcriber {
 
     func decode(_ chunk: AudioChunk, language: String, monitor: Bool = false) async throws -> Line? {
         guard let engine else { throw SelaError("Model belum siap.") }
+        if monitor, let evidence = await SoundFilter.classify(chunk.samples), evidence.reject { return nil }
         let automatic = language == "auto"
         let options = DecodingOptions(language: automatic ? nil : language, temperatureFallbackCount: 1,
                                       detectLanguage: automatic, skipSpecialTokens: true)

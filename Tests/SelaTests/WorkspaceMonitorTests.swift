@@ -3,6 +3,11 @@ import SelaCore
 @testable import Sela
 
 final class WorkspaceMonitorTests: XCTestCase {
+    func testOnDeviceClassifierCompletesOnShortBuffer() async {
+        let result = await SoundFilter.classify([Float](repeating: 0, count: 8000))
+        XCTAssertNotNil(result)
+    }
+
     @MainActor
     private func speech(_ workspace: Workspace, _ text: String, at start: Double) {
         let line = Line(text, speaker: "Sistem", language: "id", seconds: Int(start))
