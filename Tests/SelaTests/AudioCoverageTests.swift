@@ -1,5 +1,6 @@
 import AVFoundation
 import XCTest
+import WhisperKit
 import SelaCore
 @testable import Sela
 
@@ -18,7 +19,7 @@ final class AudioCoverageTests: XCTestCase {
         for i in 0..<60 {
             let time = Double(i)
             XCTAssertTrue(buffer.send(.tick(time)))
-            let audio = AudioChunk(source: "Sistem", start: time, samples: [], end: time + 0.25)
+            let audio = Sela.AudioChunk(source: "Sistem", start: time, samples: [], end: time + 0.25)
             XCTAssertTrue(buffer.send(.audio(audio)))
         }
         buffer.finish()
@@ -59,18 +60,37 @@ final class AudioCoverageTests: XCTestCase {
         try await decoder.load("base")
         var lines: [String] = []
         for chunk in chunks {
-            let audio = AudioChunk(source: "Sistem", start: chunk.start, samples: chunk.samples, end: chunk.end)
+            let audio = Sela.AudioChunk(source: "Sistem", start: chunk.start, samples: chunk.samples, end: chunk.end)
             let line = try await decoder.decode(audio, language: "en", monitor: true)
-            lines.append(try XCTUnwrap(line).text.lowercased())
+            if line == nil { try await diagnose(audio, using: decoder) }
+            XCTAssertNotNil(line, "Dropped speech starting at \(chunk.start)")
+            lines.append(line?.text.lowercased() ?? "")
         }
         let words = lines.joined(separator: " ").split { !$0.isLetter }
         print("WhisperKit speech fixture · \(lines)")
         XCTAssertTrue(words.contains("americans"), "\(lines)")
         XCTAssertEqual(words.filter { $0 == "country" }.count, 2, "\(lines)")
         // The old 1-second seek guard skipped this entire word at shutdown.
-        let tail = AudioChunk(source: "Sistem", start: 10, samples: Array(samples.suffix(16_000)), end: 11)
+        let tail = Sela.AudioChunk(source: "Sistem", start: 10, samples: Array(samples.suffix(16_000)), end: 11)
         let finalWord = try await decoder.decode(tail, language: "en", monitor: true)
+        if finalWord == nil { try await diagnose(tail, using: decoder) }
         print("WhisperKit final second · \(finalWord?.text ?? "")")
         XCTAssertTrue(finalWord?.text.lowercased().contains("country") == true)
+    }
+
+    // Only run for the public test fixture, never for a user's recording.
+    private func diagnose(_ audio: Sela.AudioChunk, using decoder: Transcriber) async throws {
+        let engine = try XCTUnwrap(decoder.engine)
+        let evidence = await SoundFilter.classify(audio.samples)
+        print("Fixture time \(audio.start), evidence \(String(describing: evidence))")
+        for timestamps in [true, false] {
+            var options = Transcriber.decodingOptions(language: "en", sampleCount: audio.samples.count)
+            options.withoutTimestamps = !timestamps
+            let results = try await engine.transcribe(audioArray: audio.samples, decodeOptions: options)
+            print("Fixture timestamps \(timestamps), text \(results.map(\.text))")
+            for segment in results.flatMap(\.segments) {
+                print("Fixture scores \(segment.avgLogprob) \(segment.compressionRatio) \(segment.noSpeechProb) · \(segment.text)")
+            }
+        }
     }
 }

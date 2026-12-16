@@ -16,5 +16,7 @@ package.dependencies.append(.package(url: "https://github.com/argmaxinc/argmax-o
 package.targets.append(.executableTarget(name: "Sela", dependencies: [
     "SelaCore", .product(name: "WhisperKit", package: "argmax-oss-swift")
 ]))
-package.targets.append(.testTarget(name: "SelaTests", dependencies: ["Sela", "SelaCore"]))
+package.targets.append(.testTarget(name: "SelaTests", dependencies: [
+    "Sela", "SelaCore", .product(name: "WhisperKit", package: "argmax-oss-swift")
+]))
 #endif

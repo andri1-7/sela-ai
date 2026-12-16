@@ -244,7 +244,7 @@ final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureA
 }
 
 final class Transcriber {
-    private var engine: WhisperKit?
+    private(set) var engine: WhisperKit?
     private var model = ""
 
     func load(_ name: String) async throws {
