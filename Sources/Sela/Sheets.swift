@@ -134,13 +134,18 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var standardProviders: some View {
-        Picker("Penyedia jawaban", selection: $app.prefs.providerName) {
-            ForEach(Provider.allCases.filter { $0 != .strictFree }, id: \.rawValue) { p in
-                Text(p == .gemini || p == .openAI ? p.rawValue + " · API berbayar" : p.rawValue).tag(p.rawValue)
-            }
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Penyedia jawaban")
+            Picker("Penyedia jawaban", selection: $app.prefs.providerName) {
+                ForEach(Provider.allCases.filter { $0 != .strictFree }, id: \.rawValue) { p in
+                    Text(p.rawValue).tag(p.rawValue)
+                }
+            }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: .infinity)
         }
         if app.prefs.provider == .chatGPT {
             ChatGPTSettings(account: app.chatGPT)
+        } else if app.prefs.provider == .openRouter {
+            OpenRouterSettings()
         } else {
             Text("Mode terpisah. Kunci API dan Jev dapat menimbulkan biaya.").font(.caption).foregroundStyle(.orange)
             TextField("Nama model", text: Binding(
@@ -159,10 +164,13 @@ struct SettingsView: View {
             if !status.isEmpty { Text(status).font(.caption) }
             Text("Kunci disimpan di Keychain. Mengganti penyedia atau kunci jawaban mematikan AI sampai diaktifkan kembali.").font(.caption).foregroundStyle(.secondary)
         }
-        if app.prefs.provider == .chatGPT {
+        if app.prefs.provider == .chatGPT || app.prefs.provider == .openRouter {
             Picker("Deteksi pertanyaan", selection: Binding(
                 get: { app.prefs.detector == .local },
-                set: { app.prefs.preferLocalDetector = $0 }
+                set: {
+                    if app.prefs.provider == .openRouter { app.prefs.routerLocalDetector = $0 }
+                    else { app.prefs.preferLocalDetector = $0 }
+                }
             )) {
                 Text("Jev · TypeSafe").tag(false)
                 Text("Lokal · di Mac").tag(true)
@@ -171,7 +179,7 @@ struct SettingsView: View {
         if app.prefs.detector == .jev {
             JevSettings()
         } else {
-            Text("Deteksi lokal memakai tanda tanya dan pola bahasa Indonesia atau Inggris. Hanya pertanyaan terdeteksi beserta konteksnya yang memicu saran otomatis dari ChatGPT.").font(.caption)
+            Text("Deteksi berjalan di Mac. Untuk saran otomatis, pertanyaan yang terdeteksi dan konteksnya dikirim ke \(app.prefs.providerName).").font(.caption)
         }
     }
 
@@ -181,6 +189,67 @@ struct SettingsView: View {
             try Keychain.store(text, as: account)
             status = "Kunci \(account) " + (text.isEmpty ? "dihapus." : "disimpan.")
         } catch { status = error.localizedDescription }
+    }
+}
+
+private struct OpenRouterSettings: View {
+    @EnvironmentObject var app: Workspace
+    @State private var key = ""
+    @State private var saved = false
+    @State private var status = ""
+    @State private var checking: Task<Void, Never>?
+    private let account = Provider.openRouter.rawValue
+
+    var body: some View {
+        Picker("Model OpenRouter", selection: $app.prefs.routerModel) {
+            ForEach(RouterModel.allCases, id: \.self) { model in
+                Text(model.title).tag(model)
+            }
+        }.disabled(checking != nil)
+        Text(app.prefs.routerModel.pricing).font(.caption)
+        HStack {
+            SecureField(saved ? "Kunci OpenRouter tersimpan" : "Kunci API OpenRouter", text: $key)
+            Button("Simpan") { save(key) }.disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Hapus") { save("") }.disabled(!saved)
+        }.disabled(checking != nil)
+        HStack {
+            Link("Kunci OpenRouter ↗", destination: URL(string: "https://openrouter.ai/settings/keys")!)
+            Spacer()
+            if checking != nil { ProgressView().controlSize(.small) }
+            Button("Uji koneksi") { testConnection() }
+                .disabled(checking != nil || !saved || !key.isEmpty)
+        }
+        Text("Kunci tersimpan di Keychain. Uji koneksi mengirim satu pesan contoh sesuai tarif model. Mengganti model atau kunci mematikan AI.")
+            .font(.caption).foregroundStyle(.secondary)
+            .onAppear { saved = Keychain.contains(account) }
+            .onChange(of: app.prefs.routerModel) { _, _ in status = "" }
+            .onDisappear { checking?.cancel(); checking = nil }
+        if !status.isEmpty { Text(status).font(.caption) }
+    }
+
+    private func save(_ value: String) {
+        app.ai = false
+        do {
+            try Keychain.store(value, as: account)
+            saved = !value.isEmpty
+            key = ""
+            status = saved ? "Kunci OpenRouter disimpan." : "Kunci OpenRouter dihapus."
+        } catch { status = error.localizedDescription }
+    }
+
+    private func testConnection() {
+        let model = app.prefs.routerModel
+        let client = Assistant(.openRouter, model: model.rawValue, key: Keychain.get(account))
+        status = ""
+        checking = Task { @MainActor in
+            defer { if !Task.isCancelled { checking = nil } }
+            do {
+                _ = try await client.generate("Reply with only OK.", text: "Hello")
+                if !Task.isCancelled { status = "Terhubung · \(model.title)" }
+            } catch {
+                if !Task.isCancelled { status = error.localizedDescription }
+            }
+        }
     }
 }
 

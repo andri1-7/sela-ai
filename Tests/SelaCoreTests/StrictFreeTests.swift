@@ -39,7 +39,7 @@ final class StrictFreeTests: XCTestCase {
     }
 
     func testExplicitStrictFreeIgnoresStoredProviderAndKeys() {
-        for saved in ["Gemini", "OpenAI", "Ollama", "ChatGPT", "other"] {
+        for saved in ["Gemini", "OpenAI", "OpenRouter", "Ollama", "ChatGPT", "other"] {
             let provider = Provider.active(saved: saved, allowCloud: false)
             XCTAssertEqual(provider, .strictFree)
             XCTAssertEqual(provider.detector(preferLocal: false), .local)

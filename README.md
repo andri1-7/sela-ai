@@ -4,7 +4,7 @@ Sela adalah aplikasi SwiftUI untuk mencatat rapat. Tampilan **Workspace** menemp
 
 ## Unduh Sela
 
-Unduh [Sela-macOS.zip v0.5.0](https://github.com/andri1-7/sela-ai/releases/tag/v0.5.0), ekstrak, lalu pindahkan Sela.app ke Applications. Mac Apple Silicon, macOS 14+. Aplikasi memakai tanda tangan ad hoc tanpa notarisasi Apple. Node.js sudah termasuk dalam arsip.
+Unduh [Sela-macOS.zip v0.5.1](https://github.com/andri1-7/sela-ai/releases/tag/v0.5.1), ekstrak, lalu pindahkan Sela.app ke Applications. Mac Apple Silicon, macOS 14+. Aplikasi memakai tanda tangan ad hoc tanpa notarisasi Apple. Node.js sudah termasuk dalam arsip.
 
 **Rilis eksperimen pribadi nonkomersial.** [Lisensi DevKit OpenAI](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/0a36fefeb913055c8c7a1a29b63d82b96b2e841a/LICENSE) mengecualikan penggunaan atau pengembangan untuk kepentingan bisnis, pemberi kerja, atau klien tanpa perjanjian tertulis terpisah. Lisensi dan pemberitahuan dependensi disertakan dalam `Contents/Resources/Licenses`.
 
@@ -20,9 +20,18 @@ Sela dimulai dalam keadaan OFF. Untuk mencatat percakapan tanpa memilih aplikasi
 - Deteksi pertanyaan, terjemahan, dan referensi sesi direset saat mulai memantau. Aktifkan fitur yang diinginkan secara terpisah. Saat jeda memisahkan sesi, konteks jawaban sebelumnya dibersihkan.
 - **Matikan Sela** dari menu bar atau jendela utama untuk berhenti. Sela menyelesaikan potongan audio yang masih diproses, menyimpan hasil lokal, lalu menghentikan AI. Permintaan yang sudah terkirim tidak bisa ditarik kembali. Lihat sesi di Riwayat setelah OFF. Jika hanya perlu satu aplikasi, gunakan **Mulai rapat** secara manual.
 
+## OpenRouter
+
+Buka **Pengaturan (⌘,) → Asisten**. Jika Strict Free aktif, matikan untuk mengizinkan layanan cloud. Pilih **OpenRouter** di deretan penyedia, simpan [kunci API OpenRouter](https://openrouter.ai/settings/keys) di Keychain, lalu klik **Uji koneksi**. Uji ini hanya mengirim pesan contoh ke model pilihan dan mengikuti tarifnya. Setelah terhubung, aktifkan **Asisten AI** di jendela utama.
+
+- **Gratis** memakai `openrouter/free` dengan batas tarif nol. OpenRouter memilih model gratis yang tersedia. Jika kuota habis, pilih model lain sendiri atau coba lagi nanti.
+- **Hemat** memakai [GPT-OSS 20B](https://openrouter.ai/openai/gpt-oss-20b). Sela membatasi tarif per sejuta token hingga US$0,05 untuk input dan US$0,20 untuk output. Untuk [Qwen3 30B Instruct](https://openrouter.ai/qwen/qwen3-30b-a3b-instruct-2507), batasnya US$0,10 dan US$0,30. Batas ini berlaku per tarif token. Atur batas pengeluaran total di pengaturan kunci OpenRouter.
+- Setiap permintaan memakai satu pilihan model, maksimum 1.536 token keluaran dan batas biaya tetap per permintaan US$0. Ketersediaan bergantung pada kuota, harga dan pengaturan privasi OpenRouter. Mengganti model atau kunci mematikan AI. Jika gagal saat meringkas otomatis, sorotan lokal tetap tersedia.
+- Deteksi pertanyaan awal berjalan di Mac. Jev bisa dipilih terpisah dan dapat dikenai biaya. OpenRouter dan penyedia model menerima teks sesuai fitur AI yang diaktifkan. Terjemahan memanggil model untuk setiap potongan baru, sedangkan ringkasan rapat panjang dapat memerlukan beberapa panggilan.
+
 ## ChatGPT + Jev (mode utama)
 
-**Sela v0.5.0 tidak memerlukan Ollama untuk mode utama.** Pengaturan baru memakai ChatGPT untuk jawaban dan Jev untuk deteksi pertanyaan. Jika versi sebelumnya belum menyimpan pilihan mode secara eksplisit, aplikasi beralih ke pilihan baru ini. Pilihan Strict Free yang tersimpan tetap berlaku. Asisten AI dan deteksi otomatis selalu mati saat aplikasi dibuka.
+**Sela v0.5.1 tidak memerlukan Ollama untuk mode utama.** Pengaturan baru memakai ChatGPT untuk jawaban dan Jev untuk deteksi pertanyaan. Jika versi sebelumnya belum menyimpan pilihan mode secara eksplisit, aplikasi beralih ke pilihan baru ini. Pilihan Strict Free yang tersimpan tetap berlaku. Asisten AI dan deteksi otomatis selalu mati saat aplikasi dibuka.
 
 1. Buka **Pengaturan (⌘,) → Asisten**. Jika Strict Free aktif, matikan dan konfirmasi kemungkinan biaya. Pilih **Penyedia jawaban → ChatGPT**.
 2. Klik **Sign in with ChatGPT**, masuk dengan akun Pro di browser, setujui akses paket dan pilih model. Bila perlu, klik **Izinkan akses paket**. OpenAI menentukan kelayakan akun dan aplikasi. Login saja belum menjamin hak memakai model.
@@ -39,7 +48,7 @@ Jev menerima teks dari potongan audio sistem baru saat deteksi aktif, maksimal 1
 
 Aktifkan **Pengaturan → Asisten → Strict Free** untuk membatasi AI ke Mac. Mengganti mode mematikan AI dan membatalkan pekerjaan yang sedang berjalan. Data yang sudah dikirim tidak dapat ditarik kembali. Sela menyimpan pilihan mode, kunci, dan sesi ChatGPT.
 
-DevKit belum dapat memastikan permintaan hanya memakai kuota langganan. Dalam Strict Free, Sela memblokir ChatGPT, termasuk akun Pro, serta Gemini, API OpenAI, dan Jev. Saran, ringkasan, dan terjemahan memakai Ollama lokal. Pengenalan pertanyaan memakai tanda tanya dan pola bahasa Indonesia atau Inggris di Mac. Tanpa Ollama kamu tetap dapat memakai WhisperKit, catatan, riwayat, dan ekspor.
+DevKit belum dapat memastikan permintaan hanya memakai kuota langganan. Dalam Strict Free, Sela memblokir ChatGPT, termasuk akun Pro, serta OpenRouter, Gemini, API OpenAI, dan Jev. Saran, ringkasan, dan terjemahan memakai Ollama lokal. Pengenalan pertanyaan memakai tanda tanya dan pola bahasa Indonesia atau Inggris di Mac. Tanpa Ollama kamu tetap dapat memakai WhisperKit, catatan, riwayat, dan ekspor.
 
 1. Instal [Ollama untuk Mac](https://ollama.com/download/mac) versi terbaru. Tutup aplikasi Ollama bila sedang berjalan. Di Terminal jalankan `OLLAMA_NO_CLOUD=1 ollama serve`. Biarkan proses ini berjalan saat menggunakan AI. Alternatif permanen tersedia di [pengaturan cloud Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
 2. Di tab Terminal lain jalankan `ollama pull qwen3:1.7b` sekali. Model ini pilihan awal. Untuk menghemat memori coba `ollama pull qwen3:0.6b`. Ollama dan model diunduh terpisah. Unduhan awal WhisperKit juga membutuhkan internet.

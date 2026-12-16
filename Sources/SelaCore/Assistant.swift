@@ -6,6 +6,7 @@ import FoundationNetworking
 package enum Provider: String, CaseIterable {
     case strictFree = "Strict Free"
     case chatGPT = "ChatGPT"
+    case openRouter = "OpenRouter"
     case gemini = "Gemini", openAI = "OpenAI", ollama = "Ollama"
     package static func active(saved: String, allowCloud: Bool?) -> Provider {
         // Prior releases omitted this flag until a user explicitly changed modes.
@@ -15,6 +16,7 @@ package enum Provider: String, CaseIterable {
     }
 
     package func detector(preferLocal: Bool?) -> QuestionDetector {
+        if self == .openRouter { return preferLocal == false ? .jev : .local }
         if self == .strictFree || (self == .chatGPT && preferLocal == true) { return .local }
         return .jev
     }
@@ -22,6 +24,7 @@ package enum Provider: String, CaseIterable {
     package var defaultModel: String {
         switch self {
         case .chatGPT: return ""
+        case .openRouter: return RouterModel.free.rawValue
         case .gemini: return "gemini-flash-latest"
         case .openAI: return "gpt-4.1-mini"
         case .strictFree, .ollama: return "qwen3:1.7b"
@@ -30,9 +33,49 @@ package enum Provider: String, CaseIterable {
     var endpoint: String? {
         switch self {
         case .strictFree, .chatGPT: return nil
+        case .openRouter: return "https://openrouter.ai/api/v1/chat/completions"
         case .gemini: return "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
         case .openAI: return "https://api.openai.com/v1/chat/completions"
         case .ollama: return "http://127.0.0.1:11434/v1/chat/completions"
+        }
+    }
+}
+
+package enum RouterModel: String, CaseIterable {
+    case free = "openrouter/free"
+    case budget = "openai/gpt-oss-20b"
+    case multilingual = "qwen/qwen3-30b-a3b-instruct-2507"
+
+    package var title: String {
+        switch self {
+        case .free: return "Gratis · OpenRouter Free"
+        case .budget: return "Hemat · GPT-OSS 20B"
+        case .multilingual: return "Qwen3 30B Instruct"
+        }
+    }
+
+    // OpenRouter expresses prompt and completion caps in USD per million tokens.
+    var limits: (input: String, output: String) {
+        switch self {
+        case .free: return ("0", "0")
+        case .budget: return ("0.05", "0.20")
+        case .multilingual: return ("0.10", "0.30")
+        }
+    }
+
+    package var pricing: String {
+        if self == .free { return "OpenRouter memilih model gratis. Kuota dan ketersediaan dapat berubah." }
+        return "Batas per 1 juta token · US$\(limits.input) input dan US$\(limits.output) output. Memakai kredit OpenRouter."
+    }
+
+    static func failure(_ status: Int) -> SelaError {
+        switch status {
+        case 401: return SelaError("OpenRouter menolak kunci. Periksa kunci API di Pengaturan.")
+        case 402: return SelaError("Periksa saldo dan batas kredit kunci OpenRouter.")
+        case 403: return SelaError("Akses ditolak. Periksa izin kunci dan pengaturan privasi OpenRouter.")
+        case 404, 503: return SelaError("Model OpenRouter tidak tersedia dengan batas harga atau pengaturan privasi ini. Coba lagi nanti atau pilih model lain.")
+        case 429: return SelaError("Batas pemakaian OpenRouter tercapai. Coba lagi nanti.")
+        default: return SelaError("OpenRouter gagal memproses permintaan (kode \(status)).")
         }
     }
 }
@@ -60,7 +103,7 @@ package struct Assistant {
     package init(_ provider: Provider, model: String, key: String) {
         self.provider = provider
         self.model = model.isEmpty ? provider.defaultModel : model
-        self.key = provider == .openAI || provider == .gemini ? key : ""
+        self.key = [.openAI, .gemini, .openRouter].contains(provider) ? key.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         self.chat = nil
         self.confirmed = false
     }
@@ -93,6 +136,7 @@ package struct Assistant {
         try Task.checkCancellation()
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
+            if req.url?.host == "openrouter.ai" { throw RouterModel.failure(status) }
             throw SelaError("\(req.url?.host ?? "API") · HTTP \(status). Periksa kunci, model, dan kuota.")
         }
         return data
@@ -149,10 +193,21 @@ package struct Assistant {
             throw SelaError("Isi kunci \(provider.rawValue) di Pengaturan.")
         }
         let system = Self.guardrails + instruction
-        return try Self.request(endpoint, key: provider == .ollama ? "" : key, payload: [
+        var payload: [String: Any] = [
             "model": model,
             "messages": [["role": "system", "content": system], ["role": "user", "content": text]]
-        ])
+        ]
+        if provider == .openRouter {
+            guard let route = RouterModel(rawValue: model) else {
+                throw SelaError("Pilih model OpenRouter yang tersedia di Pengaturan.")
+            }
+            payload["provider"] = ["max_price": [
+                "prompt": route.limits.input, "completion": route.limits.output, "request": "0"
+            ]]
+            payload["max_tokens"] = 1536
+            if route == .budget { payload["reasoning"] = ["effort": "low"] }
+        }
+        return try Self.request(endpoint, key: key, payload: payload)
     }
 
     package func generate(_ instruction: String, text: String) async throws -> String {
@@ -167,16 +222,31 @@ package struct Assistant {
             guard let answer = response.text, !answer.isEmpty else { throw SelaError("Jawaban ChatGPT kosong.") }
             return answer
         }
-        struct Result: Decodable {
-            struct Choice: Decodable {
-                struct Message: Decodable { let content: String }
-                let message: Message
-            }
-            let choices: [Choice]
-        }
         let data = try await Self.send(chatRequest(instruction: instruction, text: text))
+        return try decodeReply(data)
+    }
+
+    func decodeReply(_ data: Data) throws -> String {
+        struct Result: Decodable {
+            struct Failure: Decodable { let code: Int }
+            struct Choice: Decodable {
+                struct Message: Decodable { let content: String? }
+                let message: Message?
+                let error: Failure?
+                let finish_reason: String?
+            }
+            let choices: [Choice]?
+            let error: Failure?
+        }
         let result = try JSONDecoder().decode(Result.self, from: data)
-        guard let body = result.choices.first?.message.content.trimmingCharacters(in: .whitespacesAndNewlines),
+        let first = result.choices?.first
+        if provider == .openRouter {
+            if let error = result.error ?? first?.error { throw RouterModel.failure(error.code) }
+            if first?.finish_reason == "length" || first?.finish_reason == "error" {
+                throw SelaError("Jawaban OpenRouter terpotong. Coba pertanyaan lebih pendek atau pilih model lain.")
+            }
+        }
+        guard let body = first?.message?.content?.trimmingCharacters(in: .whitespacesAndNewlines),
               !body.isEmpty else { throw SelaError("Jawaban AI kosong.") }
         return body
     }

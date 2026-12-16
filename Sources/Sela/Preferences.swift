@@ -17,8 +17,16 @@ struct Preferences: Codable {
     // nil selects the primary ChatGPT + Jev mode. Explicit mode choices survive upgrades.
     var allowCloud: Bool? = true
     var preferLocalDetector: Bool?
-    var detector: QuestionDetector { provider.detector(preferLocal: preferLocalDetector) }
+    var routerLocalDetector: Bool?
+    var detector: QuestionDetector {
+        provider.detector(preferLocal: provider == .openRouter ? routerLocalDetector : preferLocalDetector)
+    }
+    var routerModel: RouterModel {
+        get { RouterModel(rawValue: models[Provider.openRouter.rawValue] ?? "") ?? .free }
+        set { models[Provider.openRouter.rawValue] = newValue.rawValue }
+    }
     var modeLabel: String {
+        if provider == .openRouter { return "OpenRouter · " + routerModel.title }
         guard provider == .chatGPT else { return provider.rawValue }
         return detector == .jev ? "ChatGPT + Jev" : "ChatGPT + deteksi lokal"
     }

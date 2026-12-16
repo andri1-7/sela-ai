@@ -18,6 +18,14 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Check public OpenRouter model pricing
+        continue-on-error: true
+        run: |
+          curl -fsSL --max-time 15 --retry 1 https://openrouter.ai/api/v1/models |
+            jq -e '[.data[] | select(.id == "openrouter/free" or .id == "openai/gpt-oss-20b" or .id == "qwen/qwen3-30b-a3b-instruct-2507") |
+              {id, input_per_million: (.pricing.prompt | tonumber) * 1000000,
+               output_per_million: (.pricing.completion | tonumber) * 1000000, request: .pricing.request}]
+              | ., (length == 3)'
       - run: ./Scripts/build.sh
       - run: lipo dist/Sela.app/Contents/MacOS/Sela -verify_arch arm64
       - name: Verify Strict Free with a real local Ollama model

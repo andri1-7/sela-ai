@@ -13,7 +13,7 @@ final class PrimaryModeTests: XCTestCase {
     }
 
     func testLocalDetectionDoesNotAccessJev() async throws {
-        for provider in [Provider.chatGPT, .strictFree] {
+        for provider in [Provider.chatGPT, .strictFree, .openRouter] {
             let detector = provider.detector(preferLocal: true)
             let result = try await detector.matches("Siapa yang bertanggung jawab?", key: {
                 XCTFail("Read Jev credentials")

@@ -55,7 +55,7 @@ final class CoreTests: XCTestCase {
         let r = try local.chatRequest(instruction: "test", text: "hello")
         XCTAssertNil(r.value(forHTTPHeaderField: "Authorization"))
         XCTAssertEqual(r.url?.host, "127.0.0.1")
-        for p in [Provider.gemini, .openAI] {
+        for p in [Provider.gemini, .openAI, .openRouter] {
             XCTAssertThrowsError(try Assistant(p, model: "", key: "").chatRequest(instruction: "", text: ""))
             let req = try Assistant(p, model: "", key: "dummy").chatRequest(instruction: "x", text: "y")
             XCTAssertEqual(req.url?.scheme, "https")

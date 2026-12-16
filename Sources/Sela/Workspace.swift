@@ -14,7 +14,8 @@ final class Workspace: ObservableObject {
     let chatGPT = ChatGPTAccount()
     @Published var prefs = Preferences.load() {
         didSet {
-            if prefs.provider != oldValue.provider || prefs.localModel != oldValue.localModel {
+            if prefs.provider != oldValue.provider || prefs.localModel != oldValue.localModel ||
+                prefs.routerModel != oldValue.routerModel {
                 if prefs.provider != .chatGPT { chatGPT.cancel() }
                 ai = false
                 chatGPT.confirmed = false
@@ -449,6 +450,11 @@ final class Workspace: ObservableObject {
     func enableAI() {
         guard phase != .finishing else { return }
         if needsChatGPTSetup { showSettings = true; return }
+        if prefs.provider == .openRouter && Keychain.get(Provider.openRouter.rawValue).isEmpty {
+            message = "Simpan kunci OpenRouter di Pengaturan."
+            showSettings = true
+            return
+        }
         guard prefs.strictFree else { ai = true; return }
         guard !checkingLocal else { return }
         checkingLocal = true
@@ -506,7 +512,7 @@ final class Workspace: ObservableObject {
                 if kind == "detection" {
                     automatic = false
                     message = "Deteksi Jev dihentikan. " + error.localizedDescription + " Tanya manual tetap tersedia."
-                } else if prefs.strictFree {
+                } else if prefs.strictFree || prefs.provider == .openRouter {
                     ai = false
                 } else if prefs.provider == .chatGPT {
                     ai = false

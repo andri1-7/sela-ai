@@ -176,6 +176,8 @@ struct WorkspaceView: View {
         } message: {
             if app.prefs.strictFree {
                 Text("Strict Free memakai Ollama lokal (\(app.prefs.localModel)) untuk saran, terjemahan, dan ringkasan. Deteksi pertanyaan berjalan di Mac. Jika pemeriksaan lokal gagal, AI tetap mati. Pastikan peserta mengizinkan pemrosesan teks.")
+            } else if app.prefs.provider == .openRouter {
+                Text("\(app.prefs.routerModel.title). \(app.prefs.routerModel.pricing)\n\nOpenRouter dan penyedia model menerima pertanyaan, hingga 8 potongan percakapan dan referensi untuk saran, teks baru untuk terjemahan, atau seluruh transkrip untuk ringkasan. Pastikan peserta setuju.")
             } else {
                 Text("Untuk saran, \(app.prefs.providerName) menerima pertanyaan, hingga 8 potongan percakapan, dan referensi sesi. Terjemahan mengirim teks baru. Ringkasan menggunakan seluruh transkrip. \(app.prefs.provider == .chatGPT ? "Periksa batas dan kredit ChatGPT. Deteksi otomatis diaktifkan terpisah." : "Jev opsional menerima teks sistem baru. Layanan API dapat dikenai biaya.") Pastikan kamu punya izin membagikan teks.")
             }
@@ -319,7 +321,7 @@ struct WorkspaceView: View {
                             app.showSettings = true
                         }.buttonStyle(.link)
                     }.font(.caption).foregroundStyle(Color.sea)
-                } else if app.prefs.provider == .chatGPT {
+                } else if app.prefs.provider == .chatGPT || app.prefs.provider == .openRouter {
                     HStack {
                         Label(app.prefs.modeLabel, systemImage: "bubble.left.and.text.bubble.right")
                             .fontWeight(.semibold)
@@ -332,7 +334,7 @@ struct WorkspaceView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("AI nonaktif").font(.headline)
                         Text("Transkrip dan catatan tetap tersedia. Saran, terjemahan baru, dan ringkasan dijeda.").foregroundStyle(Color.quiet)
-                        if app.prefs.provider != .chatGPT {
+                        if app.prefs.provider != .chatGPT && app.prefs.provider != .openRouter {
                             Button(app.prefs.strictFree ? "Atur Ollama lokal…" : "Atur penyedia AI…") { app.showSettings = true }.buttonStyle(.link)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
@@ -423,7 +425,7 @@ struct WorkspaceView: View {
                 .disabled((input.isEmpty && app.meeting.lines.isEmpty) || !app.busy.isEmpty)
             if app.prefs.detector == .local {
                 Toggle("Deteksi otomatis · lokal", isOn: $app.automatic)
-                    .help(app.prefs.strictFree ? "Deteksi dan jawaban diproses di Mac." : "Pertanyaan terdeteksi dan konteks dikirim ke ChatGPT.")
+                    .help(app.prefs.strictFree ? "Deteksi dan jawaban diproses di Mac." : "Pertanyaan terdeteksi dan konteks dikirim ke \(app.prefs.providerName).")
             } else {
                 Toggle("Deteksi otomatis · Jev", isOn: Binding(get: { app.automatic }, set: { enabled in
                     if enabled { consentJev = true } else { app.automatic = false }
