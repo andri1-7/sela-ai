@@ -41,28 +41,35 @@ struct SettingsView: View {
                 }.disabled(!app.configurable)
                 Section("Asisten") {
                     Picker("Penyedia", selection: $app.prefs.providerName) {
-                        ForEach(Provider.allCases, id: \.rawValue) { p in Text(p.rawValue).tag(p.rawValue) }
-                    }
-                    TextField("Nama model", text: Binding(
-                        get: { app.prefs.models[app.prefs.providerName] ?? app.prefs.provider.defaultModel },
-                        set: { app.prefs.models[app.prefs.providerName] = $0 }
-                    ))
-                    if app.prefs.provider == .ollama {
-                        Text("Jalankan Ollama di 127.0.0.1:11434 dengan model yang dipilih. Jev tetap memakai internet jika diaktifkan.").font(.caption)
-                    } else {
-                        HStack {
-                            SecureField("Kunci \(app.prefs.providerName)", text: $key)
-                            Button("Simpan") { store(key, account: app.prefs.providerName); key = "" }.disabled(key.isEmpty)
-                            Button("Hapus") { store("", account: app.prefs.providerName); key = "" }
+                        ForEach(Provider.allCases, id: \.rawValue) { p in
+                            Text(p == .gemini || p == .openAI ? p.rawValue + " · API berbayar" : p.rawValue).tag(p.rawValue)
                         }
                     }
-                    HStack {
-                        SecureField("Kunci Jev (opsional)", text: $jevKey)
-                        Button("Simpan") { store(jevKey, account: "Jev"); jevKey = "" }.disabled(jevKey.isEmpty)
-                        Button("Hapus") { store("", account: "Jev"); jevKey = "" }
+                    if app.prefs.provider == .chatGPT {
+                        ChatGPTSettings(account: app.chatGPT)
+                    } else {
+                        Text("Mode terpisah. Kunci API dan Jev dapat menimbulkan biaya.").font(.caption).foregroundStyle(.orange)
+                        TextField("Nama model", text: Binding(
+                            get: { app.prefs.models[app.prefs.providerName] ?? app.prefs.provider.defaultModel },
+                            set: { app.prefs.models[app.prefs.providerName] = $0 }
+                        ))
+                        if app.prefs.provider == .ollama {
+                            Text("Jalankan Ollama di 127.0.0.1:11434 dengan model yang dipilih. Jev tetap memakai internet jika diaktifkan.").font(.caption)
+                        } else {
+                            HStack {
+                                SecureField("Kunci \(app.prefs.providerName)", text: $key)
+                                Button("Simpan") { store(key, account: app.prefs.providerName); key = "" }.disabled(key.isEmpty)
+                                Button("Hapus") { store("", account: app.prefs.providerName); key = "" }
+                            }
+                        }
+                        HStack {
+                            SecureField("Kunci Jev (opsional)", text: $jevKey)
+                            Button("Simpan") { store(jevKey, account: "Jev"); jevKey = "" }.disabled(jevKey.isEmpty)
+                            Button("Hapus") { store("", account: "Jev"); jevKey = "" }
+                        }
+                        if !status.isEmpty { Text(status).font(.caption) }
+                        Text("Kunci disimpan di Keychain. Mengganti penyedia atau kunci mematikan AI sampai diaktifkan kembali.").font(.caption).foregroundStyle(.secondary)
                     }
-                    if !status.isEmpty { Text(status).font(.caption) }
-                    Text("Kunci disimpan di Keychain. Mengganti penyedia atau kunci mematikan AI sampai diaktifkan kembali.").font(.caption).foregroundStyle(.secondary)
                     Picker("Bahasa jawaban", selection: $app.prefs.replyLanguage) {
                         Text("Ikuti pertanyaan").tag("auto")
                         LanguageChoices()
@@ -97,6 +104,61 @@ struct SettingsView: View {
             try Keychain.store(text, as: account)
             status = "Kunci \(account) " + (text.isEmpty ? "dihapus." : "disimpan.")
         } catch { status = error.localizedDescription }
+    }
+}
+
+private struct ChatGPTSettings: View {
+    @EnvironmentObject var app: Workspace
+    @ObservedObject var account: ChatGPTAccount
+
+    private func change(_ action: ChatGPTCommand) {
+        app.ai = false
+        account.update(action)
+    }
+
+    var body: some View {
+        if account.busy {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text(account.authorizing ? "Selesaikan login di browser…" : "Memeriksa akun…")
+                Spacer()
+                if account.authorizing { Button("Batal") { account.cancel() } }
+            }
+        } else if account.connected {
+            HStack {
+                Label(account.label, systemImage: "person.crop.circle.fill").lineLimit(1)
+                Spacer()
+                Button("Keluar") { change(.logout) }
+            }
+            if !account.sharing {
+                Text("Akun terhubung. Beri izin berbagi paket agar Sela dapat menggunakan ChatGPT.")
+                Button("Izinkan akses paket…") { change(.consent) }
+            } else if !account.models.isEmpty {
+                Picker("Model ChatGPT", selection: $account.selected) {
+                    ForEach(account.models, id: \.slug) { model in
+                        Text(model.displayName).tag(model.slug)
+                    }
+                }.disabled(app.ai)
+            }
+            Button("Periksa ulang akun dan model") { change(.status) }.disabled(app.ai)
+        } else {
+            Button("Sign in with ChatGPT") { change(.login) }
+                .buttonStyle(.borderedProminent).tint(.black).controlSize(.large)
+            Text("Masuk lewat browser dengan akun ChatGPT Pro. Akses memerlukan persetujuan dan dukungan OpenAI untuk akun serta aplikasi ini.").font(.caption)
+        }
+        if !account.error.isEmpty {
+            Text(account.error).foregroundStyle(.red).font(.caption)
+        }
+        Link("Kelola pemakaian ChatGPT ↗", destination: ChatGPTAccount.usage)
+        Text("Tanpa kunci API atau Jev. Sela tidak bisa membedakan kuota paket dan kredit ChatGPT. Periksa pemakaian dan nonaktifkan biaya ekstra di akun. Jika tidak bisa dipastikan, biarkan AI mati.").font(.caption)
+        if !account.models.isEmpty {
+            Toggle("Saya sudah memastikan kredit berbayar tidak akan digunakan", isOn: $account.confirmed)
+                .onChange(of: account.confirmed) { _, enabled in if !enabled { app.ai = false } }
+        }
+        Text("DevKit khusus eksperimen pribadi nonkomersial.").font(.caption).foregroundStyle(.secondary)
+            .onAppear {
+                if !account.connected && !account.busy && account.error.isEmpty { account.update(.status) }
+            }
     }
 }
 

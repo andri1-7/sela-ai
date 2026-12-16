@@ -2,9 +2,22 @@
 
 Sela adalah aplikasi SwiftUI untuk mencatat rapat. Tampilan **Workspace** menempatkan transkrip di kiri, dengan saran jawaban, catatan, tindak lanjut dan ringkasan di kanan. Bahasa antarmuka Indonesia. Versi awal untuk Apple Silicon dengan macOS 14 atau lebih baru.
 
-## Menjalankan di Mac
+## Unduh dan hubungkan ChatGPT
 
-Gunakan Xcode 16.4 atau lebih baru dengan toolchain Swift 6.1+. Pastikan Xcode sudah pernah dibuka dan dipilih di **Settings → Locations → Command Line Tools**.
+Unduh [Sela-macOS.zip v0.2.0](https://github.com/andri1-7/sela-ai/releases/tag/v0.2.0), ekstrak, lalu pindahkan Sela.app ke Applications. Mac Apple Silicon, macOS 14+. Aplikasi memakai tanda tangan ad hoc tanpa notarisasi Apple. Node.js sudah termasuk dalam arsip.
+
+**Rilis eksperimen pribadi nonkomersial.** [Lisensi DevKit OpenAI](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/0a36fefeb913055c8c7a1a29b63d82b96b2e841a/LICENSE) mengecualikan penggunaan atau pengembangan untuk kepentingan bisnis, pemberi kerja, atau klien tanpa perjanjian tertulis terpisah. Lisensi dan pemberitahuan dependensi disertakan dalam `Contents/Resources/Licenses`.
+
+1. Buka **Pengaturan (⌘,) → Asisten → ChatGPT**. Ini pilihan awal, termasuk setelah pemutakhiran dari v0.1.0. Pengaturan rapat dan kunci penyedia lama tidak dihapus.
+2. Klik **Sign in with ChatGPT**, masuk dengan akun Pro di browser, setujui akses paket, lalu kembali ke Sela. Bila izin belum aktif, pilih **Izinkan akses paket**. OpenAI menentukan kelayakan akun dan aplikasi. Login saja belum menjamin hak memakai model.
+3. Pilih model dari daftar akun dan periksa [pemakaian ChatGPT](https://chatgpt.com/settings/usage). Pastikan tidak ada pemakaian kredit berbayar atau isi ulang otomatis. Jika tidak dapat memastikan, biarkan AI mati. Sela tidak bisa memverifikasi sumber kuota atau menjamin biaya nol. Konfirmasi di Sela hanya berlaku di sesi aplikasi ini. Sela tidak membeli kredit.
+4. Tutup pengaturan dan nyalakan **Asisten AI**. Coba ketik pertanyaan tanpa informasi pribadi. Deteksi otomatis opsional memakai tanda tanya dan pola awal pertanyaan Indonesia/Inggris di Mac. Deteksi bisa keliru. Pertanyaan terdeteksi dan konteks dikirim ke ChatGPT. Terjemahan dapat memakai kuota per potongan dan ringkasan panjang dapat memerlukan beberapa permintaan.
+5. Mode ChatGPT memakai OAuth tanpa kunci API Platform atau panggilan Jev. Tidak ada peralihan otomatis ke penyedia berbayar. Saat gagal atau terbentur batas, AI berhenti. Buka pengaturan dan pilih **Periksa ulang akun dan model** setelah masalah selesai.
+6. **Keluar** memutus sesi dan mencoba mencabut akses. Jika gagal, periksa sambungan di ChatGPT. DevKit menyimpan label akun dan registrasi terenkripsi setelah keluar. Sesi di `~/Library/Application Support/Sela/ChatGPT` memakai AES-256-GCM dengan kunci acak dari Keychain. OAuth PKCE memakai callback lokal 127.0.0.1. Sela tidak meminta kata sandi. Saat pengaturan dibuka kembali, akun yang sudah terhubung dapat memuat daftar model tanpa mengirim transkrip.
+
+## Membangun di Mac
+
+Pasang Node.js 24, npm dan Git. Gunakan Xcode 16.4 atau lebih baru dengan toolchain Swift 6.1+. Pastikan Xcode sudah pernah dibuka dan dipilih di **Settings → Locations → Command Line Tools**.
 
 ```sh
 git clone https://github.com/andri1-7/sela-ai.git
@@ -14,7 +27,7 @@ swift test
 open dist/Sela.app
 ```
 
-Script membuat aplikasi dengan tanda tangan lokal dan arsip ZIP. Belum ada notarization Apple. Gunakan bundle aplikasi untuk izin mikrofon dan Keychain. Saat memperbarui build, macOS mungkin meminta izin ulang. File [index.html](index.html) adalah demo web lama dengan contoh statis.
+Build mengambil [DevKit](https://github.com/openai/sign-in-with-chatgpt-devkit) pada revisi tetap, memakai lockfile npm dan memverifikasi SHA-256 arsip Node.js arm64. Script membuat aplikasi dengan tanda tangan lokal dan arsip ZIP. Belum ada notarization Apple. Gunakan bundle aplikasi untuk izin mikrofon dan Keychain. Saat memperbarui build, macOS mungkin meminta izin ulang. File [index.html](index.html) adalah demo web lama dengan contoh statis.
 
 ## Mulai menggunakan Sela
 
@@ -28,13 +41,15 @@ Script membuat aplikasi dengan tanda tangan lokal dan arsip ZIP. Belum ada notar
 ## AI opsional dan privasi
 
 - **AI mati secara default.** Tanpa AI, transkripsi tetap di Mac. Teks, tugas dan terjemahan yang sudah dibuat disimpan otomatis di SQLite lokal di `~/Library/Application Support/Sela/meetings.sqlite`. Database tidak dienkripsi oleh aplikasi. Hapus rapat lewat Riwayat. File ekspor terpisah.
-- Pilih Gemini atau OpenAI dan simpan kuncinya lewat ⌘, di Keychain. Model dapat diganti. Untuk penggunaan lokal pilih Ollama dan jalankan model yang sesuai di 127.0.0.1:11434. Biaya, ketersediaan model, dan kebijakan data bergantung pada penyedia.
+- Untuk mode API berbayar terpisah, pilih Gemini atau OpenAI dan simpan kuncinya lewat ⌘, di Keychain. Model dapat diganti. Untuk penggunaan lokal pilih Ollama dan jalankan model yang sesuai di 127.0.0.1:11434. Biaya, ketersediaan model, dan kebijakan data bergantung pada penyedia.
 - Aktifkan AI untuk meminta saran dengan ⌘Return, pertanyaan yang diketik, atau menu per baris. Penyedia menerima pertanyaan, hingga delapan baris terakhir dan referensi sesi bila diisi. Jawaban perlu diperiksa. Sela tidak berbicara atau mengirim pesan ke peserta.
-- **Deteksi otomatis** memakai kunci [Jev](https://docs.typesafe.ai/) terpisah. Saat diaktifkan, teks sistem baru dikirim ke TypeSafe untuk menilai pertanyaan. Ambang awal 0,75. Hanya pertanyaan terdeteksi yang memicu saran otomatis. Jev tetap layanan cloud meski memakai Ollama.
+- **Di luar mode ChatGPT**, deteksi otomatis memakai kunci [Jev](https://docs.typesafe.ai/) terpisah. Saat diaktifkan, teks sistem baru dikirim ke TypeSafe untuk menilai pertanyaan. Ambang awal 0,75. Hanya pertanyaan terdeteksi yang memicu saran otomatis. Jev tetap layanan cloud meski memakai Ollama.
 - Terjemahan opsional memakai penyedia AI untuk baris baru. Menu per baris bisa menerjemahkan teks sebelumnya secara manual. Ringkasan atas permintaan mencakup seluruh transkrip, termasuk teks saat AI mati. Mematikan AI membatalkan pekerjaan AI yang berjalan dan mematikan mode otomatis serta terjemahan baru. Data yang sudah terkirim tidak dapat ditarik kembali.
 - Ikuti aturan rapat dan interview. Aplikasi lain, peramban, audio terlindungi, atau kebijakan perangkat dapat membatasi capture. Belum ada pemisahan per tab, identifikasi otomatis setiap pembicara, atau sinkronisasi kalender.
 
 ## Pengujian
+
+`./Scripts/bridge.sh` membangun penghubung lokal dan menguji enkripsi, persetujuan serta batas penggunaan dengan akun simulasi. Build aplikasi juga menjalankan tes komunikasi Swift dengan DevKit terbundel tanpa kredensial. Login nyata dan tagihan akun tidak diuji.
 
 `swift test` menguji segmentasi, SQLite, ekspor, data Jev, dan pemisahan penyedia tanpa kunci atau audio sungguhan. Di Linux hanya SelaCore dan tes dibangun, dengan Swift 6.1 dan libsqlite3-dev. SwiftUI, ScreenCaptureKit, dan WhisperKit memerlukan Mac.
 

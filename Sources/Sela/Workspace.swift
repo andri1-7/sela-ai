@@ -10,7 +10,16 @@ final class Workspace: ObservableObject {
         case finishing = "Menyelesaikan…", importing = "Mengimpor…"
     }
 
-    @Published var prefs = Preferences.load() { didSet { prefs.save() } }
+    let chatGPT = ChatGPTAccount()
+    @Published var prefs = Preferences.load() {
+        didSet {
+            if prefs.providerName != oldValue.providerName {
+                ai = false
+                chatGPT.confirmed = false
+            }
+            prefs.save()
+        }
+    }
     @Published var meeting = Meeting() { didSet { scheduleSave() } }
     @Published var history: [Meeting] = []
     @Published var phase = Phase.idle
@@ -262,7 +271,15 @@ final class Workspace: ObservableObject {
         resetTranslation()
     }
 
+    var needsChatGPTSetup: Bool { prefs.provider == .chatGPT && !chatGPT.ready }
+
+    func enableAI() {
+        if needsChatGPTSetup { showSettings = true }
+        else { ai = true }
+    }
+
     private func assistant() -> Assistant {
+        if prefs.provider == .chatGPT { return chatGPT.assistant() }
         let name = prefs.providerName
         return Assistant(prefs.provider, model: prefs.models[name] ?? "", key: Keychain.get(name))
     }
@@ -288,7 +305,14 @@ final class Workspace: ObservableObject {
             }
             guard ai, !Task.isCancelled else { return }
             do { try await perform(id) }
-            catch { if !Task.isCancelled { message = error.localizedDescription } }
+            catch {
+                guard !Task.isCancelled else { return }
+                message = error.localizedDescription
+                if prefs.provider == .chatGPT {
+                    ai = false
+                    chatGPT.invalidate(message)
+                }
+            }
         }
     }
 
@@ -314,13 +338,14 @@ final class Workspace: ObservableObject {
 
     func suggest(_ line: Line, detect: Bool = false, concise: Bool = false) {
         guard ai else { return }
+        if detect && prefs.provider == .chatGPT && !Assistant.localQuestion(line.text) { return }
         if detect && (jobKinds.values.contains("summary") || jobKinds.values.contains("manual")) { return }
         let transcript = sharing.dialogue(meeting.lines, automatic: detect)
         let reference = String(context.prefix(5000))
         let language = prefs.replyLanguage == "auto" ? "the language of the question" : "language code \(prefs.replyLanguage)"
         let prompt = "Draft a spoken reply in \(language), \(concise ? "one short sentence" : "at most three sentences"). Use only the supplied facts. Acknowledge missing details. No preamble."
         job(detect ? "auto" : "manual") { id in
-            if detect {
+            if detect && self.prefs.provider != .chatGPT {
                 guard try await Assistant.detect(line.text, key: Keychain.get("Jev")) else { return }
                 try Task.checkCancellation()
             }

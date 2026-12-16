@@ -131,9 +131,9 @@ struct WorkspaceView: View {
         }
         .alert("Aktifkan asisten AI?", isPresented: $consentAI) {
             Button("Batal", role: .cancel) {}
-            Button("Aktifkan") { app.ai = true }
+            Button("Aktifkan") { app.enableAI() }
         } message: {
-            Text("Untuk saran, \(app.prefs.providerName) menerima pertanyaan, hingga 8 potongan percakapan, dan referensi sesi. Terjemahan mengirim teks baru. Ringkasan menggunakan seluruh transkrip. Deteksi otomatis opsional mengirim ucapan sistem baru ke Jev. Pastikan kamu punya izin membagikan teks.")
+            Text("Untuk saran, \(app.prefs.providerName) menerima pertanyaan, hingga 8 potongan percakapan, dan referensi sesi. Terjemahan mengirim teks baru. Ringkasan menggunakan seluruh transkrip. \(app.prefs.provider == .chatGPT ? "Deteksi pertanyaan lokal. Periksa batas dan kredit ChatGPT." : "Jev opsional menerima teks sistem baru. Layanan API dapat dikenai biaya.") Pastikan kamu punya izin membagikan teks.")
         }
         .alert("Buat ringkasan?", isPresented: $confirmSummary) {
             Button("Batal", role: .cancel) {}
@@ -246,7 +246,9 @@ struct WorkspaceView: View {
                     Label("Asisten AI", systemImage: "sparkles").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.sea)
                     Spacer()
                     Toggle("Asisten AI", isOn: Binding(get: { app.ai }, set: { enable in
-                        if enable { consentAI = true } else { app.ai = false }
+                        if !enable { app.ai = false }
+                        else if app.needsChatGPTSetup { app.showSettings = true }
+                        else { consentAI = true }
                     })).labelsHidden().toggleStyle(.switch)
                 }
                 if app.ai { assistant }
@@ -254,7 +256,7 @@ struct WorkspaceView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("AI nonaktif").font(.headline)
                         Text("Transkrip dan catatan tetap tersedia. Saran, terjemahan baru, dan ringkasan dijeda.").foregroundStyle(Color.quiet)
-                        Button("Atur penyedia dan kunci API…") { app.showSettings = true }.buttonStyle(.link)
+                        Button(app.prefs.provider == .chatGPT ? "Atur akun ChatGPT…" : "Atur penyedia AI…") { app.showSettings = true }.buttonStyle(.link)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
                         .background(.white, in: RoundedRectangle(cornerRadius: 14))
                 }
@@ -310,7 +312,11 @@ struct WorkspaceView: View {
             HStack {
                 Text("SARAN JAWABAN").tracking(1).font(.caption.bold()).foregroundStyle(Color.sea)
                 Spacer()
-                Text(app.prefs.providerName).font(.caption).foregroundStyle(Color.quiet)
+                if app.prefs.provider == .chatGPT {
+                    Link("ChatGPT · Pemakaian ↗", destination: ChatGPTAccount.usage).font(.caption)
+                } else {
+                    Text(app.prefs.providerName).font(.caption).foregroundStyle(Color.quiet)
+                }
             }
             if !app.busy.isEmpty {
                 HStack { ProgressView().controlSize(.small); Text(app.busy) }
@@ -332,8 +338,13 @@ struct WorkspaceView: View {
             Button(input.isEmpty ? "Jawab pertanyaan terakhir" : "Tanya AI", action: ask)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled((input.isEmpty && app.meeting.lines.isEmpty) || !app.busy.isEmpty)
-            Toggle("Deteksi otomatis · Jev", isOn: $app.automatic)
-                .help("Kirim setiap potongan audio sistem yang sudah menjadi teks ke Jev")
+            if app.prefs.provider == .chatGPT {
+                Toggle("Deteksi otomatis · lokal", isOn: $app.automatic)
+                    .help("Sela mengenali pertanyaan di Mac dan mengirim pertanyaan terdeteksi beserta konteks ke ChatGPT.")
+            } else {
+                Toggle("Deteksi otomatis · Jev", isOn: $app.automatic)
+                    .help("Kirim setiap potongan audio sistem yang sudah menjadi teks ke Jev")
+            }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(17).background(.white, in: RoundedRectangle(cornerRadius: 15))
     }
 

@@ -96,3 +96,47 @@ extension CoreTests {
         XCTAssertTrue(gate.dialogue(all, automatic: true).isEmpty)
     }
 }
+
+extension CoreTests {
+    func testChatGPTIsolatedFromAPIKeys() async {
+        XCTAssertNil(Provider.chatGPT.endpoint)
+        let client = Assistant(.chatGPT, model: "test", key: "old-key")
+        XCTAssertThrowsError(try client.chatRequest(instruction: "test", text: "hi"))
+        do {
+            _ = try await client.generate("test", text: "hi")
+            XCTFail("A saved API key must never authorize ChatGPT")
+        } catch { XCTAssertTrue(error is SelaError) }
+    }
+
+    func testLocalQuestion() {
+        XCTAssertTrue(Assistant.localQuestion("Kapan bisa mulai"))
+        XCTAssertTrue(Assistant.localQuestion("Could you explain this"))
+        XCTAssertTrue(Assistant.localQuestion("準備はいいですか？"))
+        XCTAssertFalse(Assistant.localQuestion("Pekerjaan selesai kemarin."))
+        XCTAssertFalse(Assistant.localQuestion(""))
+    }
+
+    @MainActor
+    func testBundledDevKitWithoutCredentials() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let node = env["SELA_TEST_NODE"], let script = env["SELA_TEST_SCRIPT"] else {
+            throw XCTSkip("Run with the bundled Node and bridge in the packaging step.")
+        }
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let client = ChatGPTBridge()
+        try client.launch(node: URL(fileURLWithPath: node), script: URL(fileURLWithPath: script),
+                          home: home, key: Data(repeating: 123, count: 32))
+        let status = try await client.request(.status)
+        XCTAssertEqual(status.connected, false)
+        XCTAssertEqual(status.sharing, false)
+        XCTAssertNil(status.label)
+        do {
+            _ = try await client.request(.generate, model: "test", input: "test", confirmed: true)
+            XCTFail("Unauthenticated generation must fail")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("Masuk kembali")) }
+        let logout = try await client.request(.logout)
+        XCTAssertEqual(logout.connected, false)
+    }
+}

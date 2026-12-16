@@ -13,15 +13,21 @@ struct Preferences: Codable {
     var bundle = ""
     var model = "base"
     var language = "auto"
-    var providerName = Provider.gemini.rawValue
-    var provider: Provider { Provider(rawValue: providerName) ?? .gemini }
+    var providerName = Provider.chatGPT.rawValue
+    var provider: Provider { Provider(rawValue: providerName) ?? .chatGPT }
+    var chatGPTVersion: Int? = 2
     var models: [String: String] = [:]
     var replyLanguage = "auto"
     var summaryLanguage = "id"
 
     static func load() -> Preferences {
         guard let data = UserDefaults.standard.data(forKey: "preferences"),
-              let prefs = try? JSONDecoder().decode(Self.self, from: data) else { return Preferences() }
+              var prefs = try? JSONDecoder().decode(Self.self, from: data) else { return Preferences() }
+        if prefs.chatGPTVersion == nil || Provider(rawValue: prefs.providerName) == nil {
+            prefs.providerName = Provider.chatGPT.rawValue
+            prefs.chatGPTVersion = 2
+            prefs.save()
+        }
         return prefs
     }
 
@@ -35,6 +41,30 @@ enum Keychain {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "io.github.andri1-7.sela",
          kSecAttrAccount as String: account]
+    }
+
+    static func encryptionKey(create: Bool) throws -> Data {
+        let record = query("chatgpt-encryption-v1")
+        var lookup = record
+        lookup[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(lookup as CFDictionary, &result)
+        if status == errSecSuccess, let data = result as? Data, data.count == 32 { return data }
+        guard create, status == errSecItemNotFound else {
+            throw SelaError("Kunci sesi tidak tersedia. Periksa akses Keychain. Sesi lama tidak ditimpa.")
+        }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, 32, &bytes) == errSecSuccess else {
+            throw SelaError("Tidak dapat membuat kunci sesi.")
+        }
+        var add = record
+        let key = Data(bytes)
+        add[kSecValueData as String] = key
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else {
+            throw SelaError("Tidak dapat menyimpan kunci sesi ke Keychain.")
+        }
+        return key
     }
 
     static func get(_ account: String) -> String {

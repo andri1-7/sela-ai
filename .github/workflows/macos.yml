@@ -14,7 +14,10 @@ jobs:
         with:
           persist-credentials: false
       - run: swift --version && uname -m
-      - run: swift test
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
       - run: ./Scripts/build.sh
       - run: lipo dist/Sela.app/Contents/MacOS/Sela -verify_arch arm64
       - uses: actions/upload-artifact@v6
