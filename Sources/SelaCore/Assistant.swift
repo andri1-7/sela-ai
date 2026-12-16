@@ -116,7 +116,15 @@ package struct Assistant {
             "what", "why", "how", "where", "when", "who", "which", "can", "could", "would",
             "do", "does", "did", "will", "is", "are", "have", "has", "tell", "explain"
         ]
-        return words.count >= 2 && words.prefix(3).contains(where: cues.contains)
+        // Only skip greetings. "We are ready" and "I can help" are statements.
+        let fillers: Set<Substring> = ["ok", "okay", "oke", "so", "jadi", "nah", "hi", "halo", "please", "tolong"]
+        let question = words.drop(while: { fillers.contains($0) })
+        guard question.count >= 2, let start = question.first else { return false }
+        if ["di", "ke", "dari"].contains(start) && question.dropFirst().first == "mana" { return true }
+        if ["bisa", "boleh"].contains(start) {
+            return ["kamu", "anda", "tolong", "jelaskan", "ceritakan"].contains(question.dropFirst().first!)
+        }
+        return cues.contains(start)
     }
 
     func chatRequest(instruction: String, text: String) throws -> URLRequest {

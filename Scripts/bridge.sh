@@ -16,4 +16,4 @@ git -C "$kit" diff --exit-code "$revision"
 npm ci --prefix Bridge --ignore-scripts --no-audit --no-fund
 Bridge/node_modules/.bin/esbuild Bridge/main.mjs --platform=node --target=node24 --bundle --format=cjs \
     --alias:@siwc/local="$kit/packages/local/dist/index.js" --outfile=.build/sela-chatgpt.cjs
-node --test Bridge/client.test.mjs
+node --test Bridge/client.test.mjs Bridge/test/oauth.mjs

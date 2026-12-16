@@ -113,6 +113,9 @@ extension CoreTests {
         XCTAssertTrue(Assistant.localQuestion("Could you explain this"))
         XCTAssertTrue(Assistant.localQuestion("準備はいいですか？"))
         XCTAssertFalse(Assistant.localQuestion("Pekerjaan selesai kemarin."))
+        XCTAssertFalse(Assistant.localQuestion("We are ready"))
+        XCTAssertFalse(Assistant.localQuestion("I can present the demo"))
+        XCTAssertTrue(Assistant.localQuestion("Oke, bisa tolong jelaskan"))
         XCTAssertFalse(Assistant.localQuestion(""))
     }
 
