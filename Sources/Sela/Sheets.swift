@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var key = ""
     @State private var jevKey = ""
     @State private var status = ""
+    @State private var confirmCloud = false
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -40,35 +41,16 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }.disabled(!app.configurable)
                 Section("Asisten") {
-                    Picker("Penyedia", selection: $app.prefs.providerName) {
-                        ForEach(Provider.allCases, id: \.rawValue) { p in
-                            Text(p == .gemini || p == .openAI ? p.rawValue + " · API berbayar" : p.rawValue).tag(p.rawValue)
-                        }
+                    Toggle(isOn: Binding(get: { app.prefs.strictFree }, set: { enabled in
+                        if enabled { app.prefs.allowCloud = false }
+                        else { confirmCloud = true }
+                    })) {
+                        Label("Strict Free", systemImage: "lock.shield.fill")
                     }
-                    if app.prefs.provider == .chatGPT {
-                        ChatGPTSettings(account: app.chatGPT)
+                    if app.prefs.strictFree {
+                        StrictFreeSettings()
                     } else {
-                        Text("Mode terpisah. Kunci API dan Jev dapat menimbulkan biaya.").font(.caption).foregroundStyle(.orange)
-                        TextField("Nama model", text: Binding(
-                            get: { app.prefs.models[app.prefs.providerName] ?? app.prefs.provider.defaultModel },
-                            set: { app.prefs.models[app.prefs.providerName] = $0 }
-                        ))
-                        if app.prefs.provider == .ollama {
-                            Text("Jalankan Ollama di 127.0.0.1:11434 dengan model yang dipilih. Jev tetap memakai internet jika diaktifkan.").font(.caption)
-                        } else {
-                            HStack {
-                                SecureField("Kunci \(app.prefs.providerName)", text: $key)
-                                Button("Simpan") { store(key, account: app.prefs.providerName); key = "" }.disabled(key.isEmpty)
-                                Button("Hapus") { store("", account: app.prefs.providerName); key = "" }
-                            }
-                        }
-                        HStack {
-                            SecureField("Kunci Jev (opsional)", text: $jevKey)
-                            Button("Simpan") { store(jevKey, account: "Jev"); jevKey = "" }.disabled(jevKey.isEmpty)
-                            Button("Hapus") { store("", account: "Jev"); jevKey = "" }
-                        }
-                        if !status.isEmpty { Text(status).font(.caption) }
-                        Text("Kunci disimpan di Keychain. Mengganti penyedia atau kunci mematikan AI sampai diaktifkan kembali.").font(.caption).foregroundStyle(.secondary)
+                        standardProviders
                     }
                     Picker("Bahasa jawaban", selection: $app.prefs.replyLanguage) {
                         Text("Ikuti pertanyaan").tag("auto")
@@ -83,9 +65,16 @@ struct SettingsView: View {
             }.formStyle(.grouped)
         }
         .frame(width: 550, height: 610)
-        .onChange(of: app.prefs.providerName) { _, _ in
+        .alert("Matikan Strict Free?", isPresented: $confirmCloud) {
+            Button("Batal", role: .cancel) {}
+            Button("Matikan Strict Free") { app.prefs.allowCloud = true }
+        } message: {
+            Text("Mode standar mengizinkan layanan cloud dan kredit atau API berbayar. AI tetap mati sampai kamu mengaktifkannya kembali.")
+        }
+        .onChange(of: app.prefs.provider) { _, _ in
             app.ai = false
             key = ""
+            jevKey = ""
             status = ""
         }
         .onAppear {
@@ -98,12 +87,101 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder private var standardProviders: some View {
+        Picker("Penyedia", selection: $app.prefs.providerName) {
+            ForEach(Provider.allCases.filter { $0 != .strictFree }, id: \.rawValue) { p in
+                Text(p == .gemini || p == .openAI ? p.rawValue + " · API berbayar" : p.rawValue).tag(p.rawValue)
+            }
+        }
+        if app.prefs.provider == .chatGPT {
+            ChatGPTSettings(account: app.chatGPT)
+        } else {
+            Text("Mode terpisah. Kunci API dan Jev dapat menimbulkan biaya.").font(.caption).foregroundStyle(.orange)
+            TextField("Nama model", text: Binding(
+                get: { app.prefs.models[app.prefs.providerName] ?? app.prefs.provider.defaultModel },
+                set: { app.prefs.models[app.prefs.providerName] = $0 }
+            ))
+            if app.prefs.provider == .ollama {
+                Text("Jalankan Ollama di 127.0.0.1:11434 dengan model yang dipilih. Jev tetap memakai internet jika diaktifkan.").font(.caption)
+            } else {
+                HStack {
+                    SecureField("Kunci \(app.prefs.providerName)", text: $key)
+                    Button("Simpan") { store(key, account: app.prefs.providerName); key = "" }.disabled(key.isEmpty)
+                    Button("Hapus") { store("", account: app.prefs.providerName); key = "" }
+                }
+            }
+            HStack {
+                SecureField("Kunci Jev (opsional)", text: $jevKey)
+                Button("Simpan") { store(jevKey, account: "Jev"); jevKey = "" }.disabled(jevKey.isEmpty)
+                Button("Hapus") { store("", account: "Jev"); jevKey = "" }
+            }
+            if !status.isEmpty { Text(status).font(.caption) }
+            Text("Kunci disimpan di Keychain. Mengganti penyedia atau kunci mematikan AI sampai diaktifkan kembali.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
     private func store(_ text: String, account: String) {
         app.ai = false
         do {
             try Keychain.store(text, as: account)
             status = "Kunci \(account) " + (text.isEmpty ? "dihapus." : "disimpan.")
         } catch { status = error.localizedDescription }
+    }
+}
+
+private struct StrictFreeSettings: View {
+    @EnvironmentObject var app: Workspace
+    @State private var models: [String] = []
+    @State private var problem = ""
+    @State private var refresh = UUID()
+    @State private var loading = true
+
+    var body: some View {
+        Text("Kuota paket ChatGPT belum dapat diverifikasi. Sela hanya memakai Ollama lokal. ChatGPT, Jev, dan API berbayar diblokir.").font(.caption)
+        if !models.isEmpty {
+            Picker("Model lokal", selection: $app.prefs.localModel) {
+                if !models.contains(app.prefs.localModel) {
+                    Text("Pilih model terpasang").tag(app.prefs.localModel)
+                }
+                ForEach(models, id: \.self) { model in Text(model).tag(model) }
+            }
+        }
+        HStack {
+            if loading {
+                ProgressView().controlSize(.small)
+                Text("Memeriksa Ollama…")
+            } else if models.contains(app.prefs.localModel) {
+                Label("Model lokal siap", systemImage: "checkmark.circle.fill").foregroundStyle(Color.sea)
+            } else {
+                Text(problem.isEmpty ? "Pilih model lokal." : problem).font(.caption)
+            }
+            Spacer()
+            Button("Periksa ulang") { refresh = UUID() }.disabled(loading)
+        }
+        .task(id: refresh) {
+            loading = true
+            models = []
+            problem = ""
+            do {
+                let available = try await StrictFree().models()
+                guard !Task.isCancelled else { return }
+                models = available
+                if available.isEmpty { problem = "Belum ada model lokal. Unduh model terlebih dahulu." }
+            } catch {
+                guard !Task.isCancelled else { return }
+                problem = error.localizedDescription
+            }
+            loading = false
+        }
+        DisclosureGroup("Cara menyiapkan Ollama") {
+            VStack(alignment: .leading, spacing: 6) {
+                Link("Unduh Ollama untuk Mac ↗", destination: URL(string: "https://ollama.com/download/mac")!)
+                Text("Tutup Ollama yang sedang berjalan. Di Terminal, jalankan perintah ini dan biarkan jendelanya terbuka.")
+                Text("OLLAMA_NO_CLOUD=1 ollama serve").font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                Text("Di tab Terminal lain, unduh satu model lokal. Lalu klik Periksa ulang.")
+                Text("ollama pull qwen3:1.7b").font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            }.font(.caption).frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 

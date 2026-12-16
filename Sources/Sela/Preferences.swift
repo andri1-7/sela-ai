@@ -14,7 +14,14 @@ struct Preferences: Codable {
     var model = "base"
     var language = "auto"
     var providerName = Provider.chatGPT.rawValue
-    var provider: Provider { Provider(rawValue: providerName) ?? .chatGPT }
+    // A missing value (including all pre-0.3 preferences) selects Strict Free.
+    var allowCloud: Bool?
+    var provider: Provider { Provider.active(saved: providerName, allowCloud: allowCloud) }
+    var strictFree: Bool { provider == .strictFree }
+    var localModel: String {
+        get { models[Provider.strictFree.rawValue] ?? Provider.strictFree.defaultModel }
+        set { models[Provider.strictFree.rawValue] = newValue }
+    }
     var chatGPTVersion: Int? = 2
     var models: [String: String] = [:]
     var replyLanguage = "auto"

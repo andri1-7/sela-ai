@@ -13,7 +13,8 @@ final class Workspace: ObservableObject {
     let chatGPT = ChatGPTAccount()
     @Published var prefs = Preferences.load() {
         didSet {
-            if prefs.providerName != oldValue.providerName {
+            if prefs.provider != oldValue.provider || prefs.localModel != oldValue.localModel {
+                if prefs.strictFree { chatGPT.cancel() }
                 ai = false
                 chatGPT.confirmed = false
             }
@@ -27,6 +28,8 @@ final class Workspace: ObservableObject {
     @Published var message = ""
     @Published var dbError = ""
     @Published var panel = 0
+    @Published private(set) var checkingLocal = false
+    private var verification: Task<Void, Never>?
     @Published var ai = false {
         didSet {
             cancelAI()
@@ -261,6 +264,9 @@ final class Workspace: ObservableObject {
     }
 
     func cancelAI() {
+        verification?.cancel()
+        verification = nil
+        checkingLocal = false
         aiJobs.values.forEach { $0.cancel() }
         aiJobs.removeAll()
         jobKinds.removeAll()
@@ -274,11 +280,28 @@ final class Workspace: ObservableObject {
     var needsChatGPTSetup: Bool { prefs.provider == .chatGPT && !chatGPT.ready }
 
     func enableAI() {
-        if needsChatGPTSetup { showSettings = true }
-        else { ai = true }
+        if needsChatGPTSetup { showSettings = true; return }
+        guard prefs.strictFree else { ai = true; return }
+        guard !checkingLocal else { return }
+        checkingLocal = true
+        let model = prefs.localModel
+        verification = Task {
+            do {
+                try await StrictFree().verify(model)
+                guard !Task.isCancelled, prefs.strictFree, prefs.localModel == model else { return }
+                ai = true
+            } catch {
+                guard !Task.isCancelled else { return }
+                checkingLocal = false
+                verification = nil
+                message = error.localizedDescription
+                showSettings = true
+            }
+        }
     }
 
     private func assistant() -> Assistant {
+        if prefs.strictFree { return Assistant(.strictFree, model: prefs.localModel, key: "") }
         if prefs.provider == .chatGPT { return chatGPT.assistant() }
         let name = prefs.providerName
         return Assistant(prefs.provider, model: prefs.models[name] ?? "", key: Keychain.get(name))
@@ -308,7 +331,9 @@ final class Workspace: ObservableObject {
             catch {
                 guard !Task.isCancelled else { return }
                 message = error.localizedDescription
-                if prefs.provider == .chatGPT {
+                if prefs.strictFree {
+                    ai = false
+                } else if prefs.provider == .chatGPT {
                     ai = false
                     chatGPT.invalidate(message)
                 }
@@ -338,14 +363,14 @@ final class Workspace: ObservableObject {
 
     func suggest(_ line: Line, detect: Bool = false, concise: Bool = false) {
         guard ai else { return }
-        if detect && prefs.provider == .chatGPT && !Assistant.localQuestion(line.text) { return }
+        if detect && prefs.provider.localDetection && !Assistant.localQuestion(line.text) { return }
         if detect && (jobKinds.values.contains("summary") || jobKinds.values.contains("manual")) { return }
         let transcript = sharing.dialogue(meeting.lines, automatic: detect)
         let reference = String(context.prefix(5000))
         let language = prefs.replyLanguage == "auto" ? "the language of the question" : "language code \(prefs.replyLanguage)"
         let prompt = "Draft a spoken reply in \(language), \(concise ? "one short sentence" : "at most three sentences"). Use only the supplied facts. Acknowledge missing details. No preamble."
         job(detect ? "auto" : "manual") { id in
-            if detect && self.prefs.provider != .chatGPT {
+            if detect && !self.prefs.provider.localDetection {
                 guard try await Assistant.detect(line.text, key: Keychain.get("Jev")) else { return }
                 try Task.checkCancellation()
             }

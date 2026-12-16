@@ -39,6 +39,7 @@ final class ChatGPTAccount: ObservableObject {
             do {
                 guard try startIfNeeded(login: action == .login) else { return }
                 let response = try await bridge.request(action)
+                try Task.checkCancellation()
                 apply(response)
                 if sharing {
                     let catalog = try await bridge.request(.models)

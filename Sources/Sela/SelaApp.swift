@@ -133,13 +133,17 @@ struct WorkspaceView: View {
             Button("Batal", role: .cancel) {}
             Button("Aktifkan") { app.enableAI() }
         } message: {
-            Text("Untuk saran, \(app.prefs.providerName) menerima pertanyaan, hingga 8 potongan percakapan, dan referensi sesi. Terjemahan mengirim teks baru. Ringkasan menggunakan seluruh transkrip. \(app.prefs.provider == .chatGPT ? "Deteksi pertanyaan lokal. Periksa batas dan kredit ChatGPT." : "Jev opsional menerima teks sistem baru. Layanan API dapat dikenai biaya.") Pastikan kamu punya izin membagikan teks.")
+            if app.prefs.strictFree {
+                Text("Strict Free memakai Ollama lokal (\(app.prefs.localModel)) untuk saran, terjemahan, dan ringkasan. Deteksi pertanyaan berjalan di Mac. Jika pemeriksaan lokal gagal, AI tetap mati. Pastikan peserta mengizinkan pemrosesan teks.")
+            } else {
+                Text("Untuk saran, \(app.prefs.providerName) menerima pertanyaan, hingga 8 potongan percakapan, dan referensi sesi. Terjemahan mengirim teks baru. Ringkasan menggunakan seluruh transkrip. \(app.prefs.provider == .chatGPT ? "Deteksi pertanyaan lokal. Periksa batas dan kredit ChatGPT." : "Jev opsional menerima teks sistem baru. Layanan API dapat dikenai biaya.") Pastikan kamu punya izin membagikan teks.")
+            }
         }
         .alert("Buat ringkasan?", isPresented: $confirmSummary) {
             Button("Batal", role: .cancel) {}
             Button("Ringkas") { app.summarize() }
         } message: {
-            Text("Seluruh transkrip akan diproses oleh \(app.prefs.providerName), termasuk bagian saat AI mati. Ringkasan sebelumnya akan diganti.")
+            Text("Seluruh transkrip akan diproses oleh \(app.prefs.strictFree ? "Ollama lokal" : app.prefs.providerName), termasuk bagian saat AI mati. Ringkasan sebelumnya akan diganti.")
         }
     }
 
@@ -245,18 +249,30 @@ struct WorkspaceView: View {
                 HStack {
                     Label("Asisten AI", systemImage: "sparkles").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.sea)
                     Spacer()
+                    if app.checkingLocal {
+                        ProgressView().controlSize(.small)
+                    }
                     Toggle("Asisten AI", isOn: Binding(get: { app.ai }, set: { enable in
                         if !enable { app.ai = false }
                         else if app.needsChatGPTSetup { app.showSettings = true }
                         else { consentAI = true }
-                    })).labelsHidden().toggleStyle(.switch)
+                    })).labelsHidden().toggleStyle(.switch).disabled(app.checkingLocal)
+                }
+                if app.prefs.strictFree {
+                    HStack {
+                        Label("Strict Free", systemImage: "lock.shield.fill").fontWeight(.semibold)
+                        Spacer()
+                        Button(app.checkingLocal ? "Memeriksa…" : app.prefs.localModel) {
+                            app.showSettings = true
+                        }.buttonStyle(.link)
+                    }.font(.caption).foregroundStyle(Color.sea)
                 }
                 if app.ai { assistant }
                 else {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("AI nonaktif").font(.headline)
                         Text("Transkrip dan catatan tetap tersedia. Saran, terjemahan baru, dan ringkasan dijeda.").foregroundStyle(Color.quiet)
-                        Button(app.prefs.provider == .chatGPT ? "Atur akun ChatGPT…" : "Atur penyedia AI…") { app.showSettings = true }.buttonStyle(.link)
+                        Button(app.prefs.strictFree ? "Atur Ollama lokal…" : "Atur penyedia AI…") { app.showSettings = true }.buttonStyle(.link)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
                         .background(.white, in: RoundedRectangle(cornerRadius: 14))
                 }
@@ -312,7 +328,9 @@ struct WorkspaceView: View {
             HStack {
                 Text("SARAN JAWABAN").tracking(1).font(.caption.bold()).foregroundStyle(Color.sea)
                 Spacer()
-                if app.prefs.provider == .chatGPT {
+                if app.prefs.strictFree {
+                    Text("Ollama lokal").font(.caption).foregroundStyle(Color.quiet)
+                } else if app.prefs.provider == .chatGPT {
                     Link("ChatGPT · Pemakaian ↗", destination: ChatGPTAccount.usage).font(.caption)
                 } else {
                     Text(app.prefs.providerName).font(.caption).foregroundStyle(Color.quiet)
@@ -338,9 +356,9 @@ struct WorkspaceView: View {
             Button(input.isEmpty ? "Jawab pertanyaan terakhir" : "Tanya AI", action: ask)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled((input.isEmpty && app.meeting.lines.isEmpty) || !app.busy.isEmpty)
-            if app.prefs.provider == .chatGPT {
+            if app.prefs.provider.localDetection {
                 Toggle("Deteksi otomatis · lokal", isOn: $app.automatic)
-                    .help("Sela mengenali pertanyaan di Mac dan mengirim pertanyaan terdeteksi beserta konteks ke ChatGPT.")
+                    .help(app.prefs.strictFree ? "Deteksi dan jawaban diproses di Mac." : "Pertanyaan terdeteksi dan konteks dikirim ke ChatGPT.")
             } else {
                 Toggle("Deteksi otomatis · Jev", isOn: $app.automatic)
                     .help("Kirim setiap potongan audio sistem yang sudah menjadi teks ke Jev")

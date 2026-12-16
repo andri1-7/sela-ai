@@ -20,6 +20,8 @@ jobs:
           package-manager-cache: false
       - run: ./Scripts/build.sh
       - run: lipo dist/Sela.app/Contents/MacOS/Sela -verify_arch arm64
+      - name: Verify Strict Free with a real local Ollama model
+        run: ./Scripts/ci-ollama.sh
       - uses: actions/upload-artifact@v6
         with:
           name: Sela-macOS

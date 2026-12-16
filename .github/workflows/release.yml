@@ -1,7 +1,7 @@
 name: Publish Sela
 on:
   push:
-    tags: ['v0.2.0']
+    tags: ['v0.3.0']
 permissions:
   actions: read
   contents: write
@@ -27,6 +27,6 @@ jobs:
           printf '\n[Hasil uji macOS](https://github.com/%s/actions/runs/%s) · SHA-256 `%s`\n' "$GH_REPO" "$run" "$(cut -d' ' -f1 Sela-macOS.zip.sha256)" >> notes.md
       - name: Publish and verify the public download
         run: |
-          gh release create "$GITHUB_REF_NAME" Sela-macOS.zip Sela-macOS.zip.sha256 --verify-tag --prerelease --title "Sela $GITHUB_REF_NAME · ChatGPT untuk Mac Apple Silicon" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" Sela-macOS.zip Sela-macOS.zip.sha256 --verify-tag --prerelease --title "Sela $GITHUB_REF_NAME · Strict Free untuk Mac Apple Silicon" --notes-file notes.md
           curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME/Sela-macOS.zip" -o download.zip
           cmp Sela-macOS.zip download.zip
