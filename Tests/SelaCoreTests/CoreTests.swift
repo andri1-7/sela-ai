@@ -66,3 +66,33 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(batches.count, 2)
     }
 }
+
+extension CoreTests {
+    func testLateDecodeAndOffOnBoundaries() {
+        var gate = LiveSharing()
+        let early = Line("private", speaker: "Sistem", language: "en", seconds: 4)
+        let mine = Line("context", speaker: "Saya", language: "id", seconds: 8)
+        let now = Line("question?", speaker: "Sistem", language: "en", seconds: 9)
+        let all = [early, mine, now]
+        XCTAssertFalse(gate.accept(early, start: 4, target: "id").detect)
+        gate.detect(enabled: true, from: 4.2)
+        gate.translate(enabled: true, from: 4.2)
+        let delayed = gate.accept(early, start: 4.1, target: "id")
+        XCTAssertFalse(delayed.detect)
+        XCTAssertFalse(delayed.translate)
+        let mic = gate.accept(mine, start: 8, target: "id")
+        XCTAssertFalse(mic.detect)
+        XCTAssertFalse(mic.translate)
+        let latest = gate.accept(now, start: 9, target: "id")
+        XCTAssertTrue(latest.detect)
+        XCTAssertTrue(latest.translate)
+        XCTAssertEqual(gate.dialogue(all, automatic: true), "Saya: context\nSistem: question?")
+        gate.detect(enabled: false, from: 10)
+        gate.translate(enabled: false, from: 10)
+        XCTAssertTrue(gate.dialogue(all, automatic: true).isEmpty)
+        XCTAssertFalse(gate.accept(now, start: 11, target: "id").translate)
+        gate.detect(enabled: true, from: 14)
+        XCTAssertFalse(gate.accept(now, start: 12, target: "id").detect)
+        XCTAssertTrue(gate.dialogue(all, automatic: true).isEmpty)
+    }
+}

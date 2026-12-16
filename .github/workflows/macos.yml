@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -16,6 +16,7 @@ jobs:
       - run: swift --version && uname -m
       - run: swift test
       - run: ./Scripts/build.sh
+      - run: lipo -verify_arch arm64 dist/Sela.app/Contents/MacOS/Sela
       - uses: actions/upload-artifact@v4
         with:
           name: Sela-macOS

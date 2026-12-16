@@ -43,9 +43,7 @@ final class Workspace: ObservableObject {
     private var sessionID = UUID()
     private var aiJobs: [UUID: Task<Void, Never>] = [:]
     private var suggestionID: UUID?
-    private var autoStart = Double.infinity
-    private var translationStart = Double.infinity
-    private var autoMeetingLines: Set<UUID> = []
+    private var sharing = LiveSharing()
     private var jobKinds: [UUID: String] = [:]
 
     var idle: Bool { phase == .idle }
@@ -123,6 +121,8 @@ final class Workspace: ObservableObject {
     func start() {
         guard configurable else { return }
         let resume = phase == .paused
+        resetAuto()
+        resetTranslation()
         let settings = prefs
         phase = .loading
         message = ""
@@ -153,8 +153,9 @@ final class Workspace: ObservableObject {
                     }
                 })
                 let offset = Double(meeting.duration)
+                let origin: TimeInterval
                 do {
-                    try await audio.start(mic: settings.mic, system: settings.system, bundle: settings.bundle, offset: offset)
+                    origin = try await audio.start(mic: settings.mic, system: settings.system, bundle: settings.bundle, offset: offset)
                     try Task.checkCancellation()
                 } catch {
                     await audio.stop()
@@ -163,7 +164,7 @@ final class Workspace: ObservableObject {
                 }
                 capture = audio
                 streamEnd = end
-                startTime = ProcessInfo.processInfo.systemUptime - offset
+                startTime = origin
                 phase = .live
                 worker = Task {
                     for await chunk in chunks {
@@ -219,10 +220,11 @@ final class Workspace: ObservableObject {
                 try await transcriber.load(prefs.model)
                 try Task.checkCancellation()
                 phase = .importing
-                try await transcriber.readFile(url, language: prefs.language) { line in
+                let duration = try await transcriber.readFile(url, language: prefs.language) { line in
                     self.meeting.insert(line)
                     self.meeting.duration = line.seconds
                 }
+                meeting.duration = duration
                 if meeting.lines.isEmpty { message = "Tidak ada ucapan yang terbaca." }
             } catch {
                 message = Task.isCancelled ? "Impor dibatalkan." : error.localizedDescription
@@ -231,13 +233,13 @@ final class Workspace: ObservableObject {
     }
 
     private var boundary: Double {
+        if phase == .finishing { return .infinity }
         guard let startTime else { return Double(meeting.duration) }
         return ProcessInfo.processInfo.systemUptime - startTime
     }
 
     private func resetAuto() {
-        autoMeetingLines.removeAll()
-        autoStart = ai && automatic ? boundary : .infinity
+        sharing.detect(enabled: ai && automatic, from: boundary)
         for (id, kind) in jobKinds where kind == "auto" {
             aiJobs[id]?.cancel()
             if id == suggestionID { busy = ""; suggestionID = nil }
@@ -245,7 +247,7 @@ final class Workspace: ObservableObject {
     }
 
     private func resetTranslation() {
-        translationStart = ai && !translation.isEmpty ? boundary : .infinity
+        sharing.translate(enabled: ai && !translation.isEmpty, from: boundary)
         for (id, kind) in jobKinds where kind == "translation" { aiJobs[id]?.cancel() }
     }
 
@@ -293,13 +295,9 @@ final class Workspace: ObservableObject {
     private func append(_ line: Line, start: Double) {
         meeting.insert(line)
         guard ai else { return }
-        if start >= translationStart, !translation.isEmpty, line.language != translation {
-            translate(line)
-        }
-        if start >= autoStart && automatic {
-            autoMeetingLines.insert(line.id)
-            if line.speaker != "Saya" { suggest(line, detect: true) }
-        }
+        let route = sharing.accept(line, start: start, target: translation)
+        if route.translate { translate(line) }
+        if route.detect { suggest(line, detect: true) }
     }
 
     func translate(_ line: Line) {
@@ -317,8 +315,7 @@ final class Workspace: ObservableObject {
     func suggest(_ line: Line, detect: Bool = false, concise: Bool = false) {
         guard ai else { return }
         if detect && (jobKinds.values.contains("summary") || jobKinds.values.contains("manual")) { return }
-        let recent = meeting.lines.suffix(8).filter { !detect || autoMeetingLines.contains($0.id) }
-        let transcript = recent.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
+        let transcript = sharing.dialogue(meeting.lines, automatic: detect)
         let reference = String(context.prefix(5000))
         let language = prefs.replyLanguage == "auto" ? "the language of the question" : "language code \(prefs.replyLanguage)"
         let prompt = "Draft a spoken reply in \(language), \(concise ? "one short sentence" : "at most three sentences"). Use only the supplied facts. Acknowledge missing details. No preamble."

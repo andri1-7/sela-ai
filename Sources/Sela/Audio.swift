@@ -79,7 +79,7 @@ final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureA
         self.failed = failed
     }
 
-    func start(mic: Bool, system: Bool, bundle: String, offset: Double) async throws {
+    func start(mic: Bool, system: Bool, bundle: String, offset: Double) async throws -> TimeInterval {
         guard mic || system else { throw SelaError("Pilih setidaknya satu sumber audio.") }
         if mic {
             guard await AVCaptureDevice.requestAccess(for: .audio),
@@ -124,9 +124,10 @@ final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureA
             microphone.startRunning()
             guard microphone.isRunning else { throw SelaError("Mikrofon gagal dimulai.") }
         }
-        queue.sync {
+        return queue.sync {
             origin = ProcessInfo.processInfo.systemUptime - offset
             running = true
+            return origin
         }
     }
 
@@ -211,7 +212,7 @@ final class Transcriber {
     }
 
     // Stream the first audio track in bounded blocks, including audio from video files.
-    func readFile(_ url: URL, language: String, onLine: @escaping @MainActor (Line) -> Void) async throws {
+    func readFile(_ url: URL, language: String, onLine: @escaping @MainActor (Line) -> Void) async throws -> Int {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
             throw SelaError("File ini tidak memiliki audio.")
@@ -237,5 +238,6 @@ final class Transcriber {
             if sample == nil { break }
         }
         if let error = reader.error { throw error }
+        return (offset + 15999) / 16000
     }
 }
