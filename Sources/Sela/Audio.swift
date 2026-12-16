@@ -1,0 +1,241 @@
+import AVFoundation
+import ScreenCaptureKit
+import SelaCore
+import WhisperKit
+
+struct AudioChunk {
+    let source: String
+    let start: Double
+    let samples: [Float]
+}
+
+private let pcmSettings: [String: Any] = [
+    AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000,
+    AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32,
+    AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false,
+    AVLinearPCMIsBigEndianKey: false
+]
+
+// CMSampleBuffer may contain non-contiguous audio. Both capture outputs
+// negotiate 16 kHz mono, but some devices return their native format.
+private final class PCMReader {
+    private var converter: AVAudioConverter?
+    private let mono = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
+
+    func read(_ buffer: CMSampleBuffer) throws -> [Float] {
+        let count = CMSampleBufferGetNumSamples(buffer)
+        guard count > 0 else { return [] }
+        guard let description = CMSampleBufferGetFormatDescription(buffer),
+              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description),
+              let format = AVAudioFormat(streamDescription: asbd),
+              let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)) else {
+            throw SelaError("Format audio tidak didukung.")
+        }
+        input.frameLength = AVAudioFrameCount(count)
+        let result = CMSampleBufferCopyPCMDataIntoAudioBufferList(
+            buffer, at: 0, frameCount: Int32(count), into: input.mutableAudioBufferList)
+        guard result == noErr else { throw SelaError("Gagal membaca audio (\(result)).") }
+
+        if format.sampleRate == 16000, format.channelCount == 1, let ptr = input.floatChannelData {
+            return Array(UnsafeBufferPointer(start: ptr[0], count: count))
+        }
+        if converter?.inputFormat != format { converter = AVAudioConverter(from: format, to: mono) }
+        let capacity = AVAudioFrameCount(ceil(Double(count) * 16000 / format.sampleRate)) + 128
+        guard let converter, let out = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: capacity) else {
+            throw SelaError("Konversi audio tidak tersedia.")
+        }
+        var consumed = false
+        var error: NSError?
+        let status = converter.convert(to: out, error: &error) { _, state in
+            if consumed { state.pointee = .noDataNow; return nil }
+            consumed = true
+            state.pointee = .haveData
+            return input
+        }
+        if let error { throw error }
+        guard status != .error, let ptr = out.floatChannelData else { throw SelaError("Konversi audio gagal.") }
+        return Array(UnsafeBufferPointer(start: ptr[0], count: Int(out.frameLength)))
+    }
+}
+
+final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
+    private let queue = DispatchQueue(label: "Sela.capture")
+    private let microphone = AVCaptureSession()
+    private var stream: SCStream?
+    private var readers = [PCMReader(), PCMReader()]
+    private var segments = [Segmenter(), Segmenter()]
+    private var running = false
+    private var origin: TimeInterval = 0
+    private var lastLevel: TimeInterval = 0
+    private var remoteName = "Sistem"
+    private let deliver: (AudioChunk) -> Void
+    private let level: (Float) -> Void
+    private let failed: (Error) -> Void
+
+    init(deliver: @escaping (AudioChunk) -> Void, level: @escaping (Float) -> Void,
+         failed: @escaping (Error) -> Void) {
+        self.deliver = deliver
+        self.level = level
+        self.failed = failed
+    }
+
+    func start(mic: Bool, system: Bool, bundle: String, offset: Double) async throws {
+        guard mic || system else { throw SelaError("Pilih setidaknya satu sumber audio.") }
+        if mic {
+            guard await AVCaptureDevice.requestAccess(for: .audio),
+                  let device = AVCaptureDevice.default(for: .audio) else {
+                throw SelaError("Izinkan Mikrofon di Privasi & Keamanan atau pilih audio sistem saja.")
+            }
+            let input = try AVCaptureDeviceInput(device: device)
+            let output = AVCaptureAudioDataOutput()
+            guard microphone.canAddInput(input) else { throw SelaError("Mikrofon tidak tersedia.") }
+            microphone.addInput(input)
+            guard microphone.canAddOutput(output) else { throw SelaError("Tidak ada saluran mikrofon.") }
+            microphone.addOutput(output)
+            output.audioSettings = pcmSettings
+            output.setSampleBufferDelegate(self, queue: queue)
+        }
+        if system {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            guard let display = content.displays.first else { throw SelaError("Layar tidak tersedia.") }
+            let filter: SCContentFilter
+            if bundle.isEmpty {
+                filter = SCContentFilter(display: display, excludingWindows: [])
+            } else {
+                let apps = content.applications.filter { $0.bundleIdentifier == bundle }
+                guard let first = apps.first else { throw SelaError("Buka aplikasi yang dipilih atau pilih Seluruh sistem.") }
+                remoteName = first.applicationName
+                filter = SCContentFilter(display: display, including: apps, exceptingWindows: [])
+            }
+            let config = SCStreamConfiguration()
+            config.capturesAudio = true
+            config.excludesCurrentProcessAudio = true
+            config.sampleRate = 16000
+            config.channelCount = 1
+            config.width = 2
+            config.height = 2
+            config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+            let capture = SCStream(filter: filter, configuration: config, delegate: self)
+            try capture.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
+            stream = capture
+            try await capture.startCapture()
+        }
+        if mic {
+            microphone.startRunning()
+            guard microphone.isRunning else { throw SelaError("Mikrofon gagal dimulai.") }
+        }
+        queue.sync {
+            origin = ProcessInfo.processInfo.systemUptime - offset
+            running = true
+        }
+    }
+
+    func stop() async {
+        queue.sync {
+            running = false
+            for i in 0...1 {
+                if let chunk = segments[i].flush() { emit(chunk, channel: i) }
+            }
+        }
+        if microphone.isRunning { microphone.stopRunning() }
+        try? await stream?.stopCapture()
+        stream = nil
+    }
+
+    private func emit(_ chunk: SpeechChunk, channel: Int) {
+        deliver(AudioChunk(source: channel == 0 ? "Saya" : remoteName, start: chunk.start, samples: chunk.samples))
+    }
+
+    private func accept(_ buffer: CMSampleBuffer, channel: Int) {
+        guard running, CMSampleBufferDataIsReady(buffer) else { return }
+        do {
+            let samples = try readers[channel].read(buffer)
+            let now = ProcessInfo.processInfo.systemUptime - origin
+            if now - lastLevel > 0.08 {
+                lastLevel = now
+                level(samples.reduce(0) { max($0, abs($1)) })
+            }
+            if let chunk = segments[channel].push(samples, at: now) { emit(chunk, channel: channel) }
+        } catch {
+            running = false
+            failed(error)
+        }
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        if type == .audio { accept(sampleBuffer, channel: 1) }
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        queue.async { if self.running { self.failed(error) } }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
+                       from connection: AVCaptureConnection) {
+        accept(sampleBuffer, channel: 0)
+    }
+}
+
+final class Transcriber {
+    private var engine: WhisperKit?
+    private var model = ""
+
+    func load(_ name: String) async throws {
+        if engine != nil && name == model { return }
+        engine = nil
+        let key = "modelFolder." + name
+        var folder = UserDefaults.standard.string(forKey: key)
+        if !FileManager.default.fileExists(atPath: folder ?? "") {
+            folder = try await WhisperKit.download(variant: "openai_whisper-" + name).path
+            UserDefaults.standard.set(folder, forKey: key)
+        }
+        do {
+            engine = try await WhisperKit(WhisperKitConfig(modelFolder: folder, verbose: false, load: true, download: false))
+            model = name
+        } catch {
+            UserDefaults.standard.removeObject(forKey: key)
+            throw error
+        }
+    }
+
+    func decode(_ chunk: AudioChunk, language: String) async throws -> Line? {
+        guard let engine else { throw SelaError("Model belum siap.") }
+        let automatic = language == "auto"
+        let options = DecodingOptions(language: automatic ? nil : language, temperatureFallbackCount: 1,
+                                      detectLanguage: automatic, skipSpecialTokens: true)
+        let results = try await engine.transcribe(audioArray: chunk.samples, decodeOptions: options)
+        let text = results.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        return Line(text, speaker: chunk.source, language: automatic ? (results.first?.language ?? "?") : language,
+                    seconds: max(0, Int(chunk.start)))
+    }
+
+    // Stream the first audio track in bounded blocks, including audio from video files.
+    func readFile(_ url: URL, language: String, onLine: @escaping @MainActor (Line) -> Void) async throws {
+        let asset = AVURLAsset(url: url)
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+            throw SelaError("File ini tidak memiliki audio.")
+        }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: pcmSettings)
+        guard reader.canAdd(output) else { throw SelaError("Format file tidak didukung.") }
+        reader.add(output)
+        guard reader.startReading() else { throw SelaError("Tidak dapat membuka file.") }
+        let pcm = PCMReader()
+        var pending = [Float]()
+        var offset = 0
+        while reader.status == .reading {
+            try Task.checkCancellation()
+            let sample = output.copyNextSampleBuffer()
+            if let sample { pending += try pcm.read(sample) }
+            if pending.count >= 16000 * 24 || (sample == nil && !pending.isEmpty) {
+                let chunk = AudioChunk(source: "File", start: Double(offset) / 16000, samples: pending)
+                if let line = try await decode(chunk, language: language) { await onLine(line) }
+                offset += pending.count
+                pending.removeAll(keepingCapacity: true)
+            }
+            if sample == nil { break }
+        }
+        if let error = reader.error { throw error }
+    }
+}

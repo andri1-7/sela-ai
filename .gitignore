@@ -12,3 +12,11 @@ xcuserdata/
 recordings/
 transcripts/
 catatan-*.txt
+dist/
+.swiftpm/
+*.sqlite*
+*.wav
+*.m4a
+*.mp3
+*.mp4
+*.mov
