@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Sela · Demo asisten meeting</title>
+<style>
+*{box-sizing:border-box}
+:root{font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:#202838;--ink:#202838;--sub:#57657a;--blue:#364fce;--line:#e1e5ee}
+body{margin:0;background:radial-gradient(ellipse at 85% 15%,#dfe6ff,transparent 59%),linear-gradient(132deg,#e6f0ef,#f5f5fa);min-height:100vh;display:grid;align-content:center;padding:32px 4vw}
+main,footer{width:min(1020px,100%);margin:auto}
+main{background:#fff;border:1px solid #fff;border-radius:22px;box-shadow:0 25px 90px #24346919,0 4px 16px #2734610b;overflow:hidden}
+header,.row,.brand,.group,.pager,.badge,.wave{display:flex;align-items:center}
+header,.row,.pager{justify-content:space-between;gap:12px}
+header{padding:18px 28px;border-bottom:1px solid var(--line)}
+.brand{font-weight:690;font-size:21px;letter-spacing:-.8px;gap:10px}
+.wave{width:36px;height:36px;justify-content:center;gap:3px;background:linear-gradient(140deg,#687aff,#2932aa);border-radius:12px}
+.wave i{display:block;background:white;width:3px;height:10px;border-radius:5px}
+.wave i:nth-child(2){height:22px}.wave i:nth-child(3){height:16px}.wave i:last-child{height:6px}
+button,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:transparent;border:0;font-weight:550;font-size:14px;padding:8px 14px;border-radius:9px}
+button:enabled:hover{filter:brightness(.94);background-color:#e9edf9}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid #7985f5;outline-offset:3px}
+.group{background:#eff1f6;padding:3px;border-radius:11px}
+.group button{color:var(--sub);padding:6px 18px}
+.group [aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 4px #19234a21}
+.badge{font-size:13px;color:#246354;font-weight:600;gap:7px;background:#e5f6ee;border-radius:24px;padding:5px 12px}
+.badge:before{content:"";height:7px;width:7px;background:#219269;border-radius:50%}
+.cols{display:grid;grid-template-columns:55% 45%}
+section,aside{padding:30px;min-width:0}
+aside{background:#f8f9fd;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:17px}
+h1,h2,h3,p{margin:0}
+h1{font-size:25px;line-height:1.22;letter-spacing:-.9px;margin:6px 0 24px}
+h2{font-size:18px;letter-spacing:-.45px}
+h3,.label{font-size:11px;font-weight:700;letter-spacing:1.4px;color:var(--sub);text-transform:uppercase}
+small,footer{font-size:13px;color:var(--sub)}
+.turn{display:grid;grid-template-columns:34px 1fr;gap:12px;margin:18px 0}
+.avatar{font-size:13px;font-weight:bold;border-radius:50%;height:34px;display:grid;place-items:center;background:#ffeada;color:#9a4919}
+.mine{background:#daf2ed;color:#21655c}
+.turn b{font-size:13px}.turn small{font-size:12px;margin-left:9px;font-variant-numeric:tabular-nums}
+.turn p{margin-top:3px;color:#414d61}
+.question{margin:20px 0 14px;background:#eff2ff;padding:15px 17px;border-radius:13px}
+.question p{color:#243574;font-size:16px;font-weight:540}
+.pager{font-size:13px;color:var(--sub);margin-bottom:21px}
+.pager button{padding:6px 10px;border:1px solid var(--line);font-size:13px;color:var(--ink)}
+.notes{border-top:1px solid var(--line);padding-top:17px}
+.notes button{color:var(--blue);padding:5px 0}
+textarea{margin-top:9px;width:100%;resize:vertical;border:1px solid #dadee8;border-radius:10px;padding:10px 13px;min-height:80px;font-size:14px;display:block}
+.switch{border-radius:22px;width:43px;height:25px;padding:3px;background:#b7bfce;flex-shrink:0}
+.switch:after{content:"";display:block;width:19px;height:19px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #19284b38;transition:transform .15s}
+.switch[aria-checked=true],.switch[aria-checked=true]:enabled:hover,.primary,.primary:enabled:hover{background:var(--blue);color:white}
+.switch[aria-checked=false]:enabled:hover{background:#aeb6c7}
+.switch[aria-checked=true]:after{transform:translateX(18px)}
+.auto{padding:15px 0;border-block:1px solid var(--line)}
+.auto b{font-weight:600;font-size:14px}
+.auto small{display:block;margin-top:2px}
+#panel{background:#fff;padding:20px;border-radius:14px;border:1px solid var(--line);box-shadow:0 3px 6px #28334d04}
+#panel h3{color:var(--blue);margin-bottom:10px}
+#panel p{margin-bottom:14px;font-size:16px}
+#panel small{display:block}
+.primary{width:100%;padding:10px 12px;margin-top:17px}
+[hidden]{display:none!important}
+.source{margin-top:auto;padding:5px 2px 0}
+.source p{font-size:14px;color:#43516a;margin-top:6px}
+footer{text-align:center;margin-top:18px}
+@media(max-width:800px){
+body{padding:14px;display:block}header{flex-wrap:wrap;padding:16px}.group{order:3;width:100%}.group button{flex:1}.cols{display:flex;flex-direction:column}section,aside{padding:20px}aside{border-left:none;border-top:1px solid var(--line)}.pager button{padding:6px}.pager{gap:5px}h1{font-size:22px}.question{padding:12px}.turn{gap:9px}
+}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Sela</div>
+<div class="group" role="group" aria-label="Skenario"><button id="meet" aria-pressed="true">Meeting</button><button id="interview" aria-pressed="false">Interview</button></div>
+<span class="badge">Demo offline</span></header>
+<div class="cols">
+<section>
+<div class="label">Transkrip contoh</div><h1 id="title"></h1>
+<div id="talk" aria-live="polite"></div>
+<div class="pager"><button id="prev">← Kembali</button><span id="step"></span><button id="next">Berikutnya →</button></div>
+<div class="notes"><div class="row"><label for="note"><b>Catatan saya</b></label><button id="save">Unduh .txt ↓</button></div>
+<textarea id="note" rows="3" placeholder="Tulis catatan di sini. Unduh sebelum menutup demo."></textarea></div>
+</section>
+<aside>
+<div class="row"><h2>Asisten AI</h2><button role="switch" class="switch" id="ai" aria-label="Asisten AI" aria-checked="false"></button></div>
+<div class="row auto"><div><b>Saran otomatis</b><small>Tampilkan saat ada pertanyaan baru</small></div><button role="switch" id="auto" class="switch" aria-label="Saran otomatis" aria-checked="false" disabled></button></div>
+<div id="panel" aria-live="polite"><h3 id="status"></h3><p id="answer"></p><small id="hint"></small><button id="suggest" class="primary" hidden>Tampilkan saran</button></div>
+<div class="source"><h3 id="sourceTitle"></h3><p id="source"></p></div>
+</aside>
+</div>
+</main>
+<footer>Simulasi dengan contoh tetap. Mikrofon dan API Jev tidak digunakan. Catatan hanya ada di tab ini sampai diunduh.</footer>
+<script>
+const examples=[
+{title:'Persiapan rilis aplikasi',who:'Nadia',other:'Kita perlu mengabari klien sebelum makan siang.',me:'Aku baru cek hasil pengujian dengan tim QA.',ref:'Catatan proyek · contoh',source:'18 dari 20 pengujian berhasil. Dua skenario pembayaran masih perlu diuji ulang oleh Rani sebelum pukul 15.00. Tanggal rilis belum ditetapkan.',items:[
+['Bagaimana hasil pengujian sejauh ini?','Sudah 18 dari 20 pengujian yang lolos. Dua skenario pembayaran masih perlu diuji ulang.'],
+['Siapa yang akan menindaklanjuti dan kapan?','Rani akan menguji ulang dua skenario pembayaran sebelum pukul tiga sore.'],
+['Bisa kita janjikan rilis hari Jumat?','Tanggal rilis belum disepakati. Kita bisa menunggu hasil pengujian Rani sebelum memberi kepastian ke klien.']]},
+{title:'Interview · Backend engineer',who:'Alex',other:'Let’s talk about a performance issue you worked on.',me:'Sure. I worked on an invoicing service.',ref:'CV fiktif · contoh',source:'Proyek API invoice. Kandidat menganalisis query lambat dengan EXPLAIN ANALYZE dan menambahkan indeks gabungan. Latensi p95 turun dari 800 ms menjadi 320 ms. Tidak ada data biaya.',items:[
+['How did you identify the bottleneck?','I used EXPLAIN ANALYZE to inspect slow queries in the invoicing service. That helped me decide where to add a composite index.'],
+['What changed after you added the index?','The p95 latency dropped from 800 to 320 milliseconds, a 60 percent reduction.'],
+['How much money did you save?','I don’t have a verified cost figure. The outcome I can quantify is a 60 percent reduction in p95 latency.']]}
+];
+const el=id=>document.getElementById(id);
+let mode=0,idx=0,enabled=false,automatic=false,shown=false;
+const notes=['',''];
+function render(){
+ const e=examples[mode], [q,a]=e.items[idx];
+ el('title').textContent=e.title; el('sourceTitle').textContent=e.ref;el('source').textContent=e.source;
+ el('meet').setAttribute('aria-pressed',mode===0);el('interview').setAttribute('aria-pressed',mode===1);
+ el('talk').replaceChildren();
+ [[e.who,'09:41',e.other],['Saya','09:42',e.me],[e.who,'09:43',q]].forEach(([who,time,line],i)=>{
+ const turn=document.createElement('div');turn.className='turn'+(i===2?' question':'');
+ const av=document.createElement('div');av.className='avatar'+(i===1?' mine':''); av.textContent=who[0];av.ariaHidden='true';
+ const box=document.createElement('div');
+ for(const [tag,txt] of [['b',who],['small',time],['p',line]]){const node=document.createElement(tag);node.textContent=txt;box.append(node)}
+ turn.append(av,box);el('talk').append(turn);
+ });
+ el('prev').disabled=idx===0;el('next').disabled=idx===e.items.length-1;
+ el('step').textContent='Pertanyaan '+(idx+1)+' / '+e.items.length;
+ el('ai').setAttribute('aria-checked',enabled);
+ el('auto').disabled=!enabled;el('auto').setAttribute('aria-checked',automatic);
+ const visible=enabled&&(automatic||shown);
+ el('status').textContent=!enabled?'AI nonaktif':visible?'Saran jawaban · simulasi':'Mode manual';
+ el('answer').textContent=!enabled?'Kamu tetap bisa membaca transkrip dan mencatat.':visible?a:'Butuh bantuan menjawab pertanyaan terakhir?';
+ el('hint').textContent=!enabled?'Nyalakan Asisten AI untuk mencoba saran jawaban.':!visible?'Klik tombol di bawah atau tekan ⌘ Enter.':idx===2?'Informasi belum tersedia di sumber. Hindari memberi kepastian tanpa data.':'Berdasarkan '+(mode?'CV fiktif':'catatan proyek')+' di bawah. Sesuaikan dengan fakta sebelum menjawab.';
+ el('suggest').hidden=!enabled||visible;
+}
+function select(m,i){notes[mode]=el('note').value;mode=m;idx=i;el('note').value=notes[mode];shown=false;render()}
+el('meet').onclick=()=>select(0,0);el('interview').onclick=()=>select(1,0);
+el('prev').onclick=()=>select(mode,idx-1);el('next').onclick=()=>select(mode,idx+1);
+el('ai').onclick=()=>{enabled=!enabled;automatic=shown=false;render()};
+el('auto').onclick=()=>{automatic=!automatic;shown=false;render()};
+el('suggest').onclick=()=>{if(enabled){shown=true;render()}};
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'&&enabled){e.preventDefault();el('suggest').click()}});
+el('save').onclick=()=>{
+ const e=examples[mode],file=new Blob([e.title+' (demo)\n\n'+el('note').value+'\n'],{type:'text/plain;charset=utf-8'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=mode?'catatan-interview.txt':'catatan-meeting.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+render();
+</script>
+</body></html>
