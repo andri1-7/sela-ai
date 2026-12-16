@@ -88,7 +88,7 @@ final class AudioCoverageTests: XCTestCase {
             options.withoutTimestamps = !timestamps
             let results = try await engine.transcribe(audioArray: audio.samples, decodeOptions: options)
             print("Fixture timestamps \(timestamps), text \(results.map(\.text))")
-            for segment in results.flatMap(\.segments) {
+            for segment in results.flatMap(\.segments).prefix(2) {
                 print("Fixture scores \(segment.avgLogprob) \(segment.compressionRatio) \(segment.noSpeechProb) · \(segment.text)")
             }
         }

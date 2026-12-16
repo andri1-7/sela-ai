@@ -257,7 +257,16 @@ final class Transcriber {
             UserDefaults.standard.set(folder, forKey: key)
         }
         do {
-            engine = try await WhisperKit(WhisperKitConfig(modelFolder: folder, verbose: false, load: true, download: false))
+            // On macOS 15 the GPU-backed mel transform can produce garbled
+            // recognition. Keep the encoder and decoder on their usual devices.
+            let compute: ModelComputeOptions?
+            if #available(macOS 26, *) {
+                compute = nil
+            } else {
+                compute = ModelComputeOptions(melCompute: .cpuOnly)
+            }
+            engine = try await WhisperKit(WhisperKitConfig(modelFolder: folder, computeOptions: compute,
+                                                           verbose: false, load: true, download: false))
             model = name
         } catch {
             UserDefaults.standard.removeObject(forKey: key)
