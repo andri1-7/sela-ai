@@ -61,6 +61,7 @@ final class Workspace: ObservableObject {
     var monitoring: Bool { monitor != nil }
     var monitorStatus: String {
         guard monitoring else { return "Sela OFF" }
+        if phase == .loading { return "Menyiapkan audio…" }
         let state = phase == .live ? "Mencatat" : phase.rawValue
         return "Sela ON · " + state
     }
@@ -68,7 +69,7 @@ final class Workspace: ObservableObject {
     private var autosave: Task<Void, Never>?
     private let transcriber = Transcriber()
     private var capture: AudioCapture?
-    private var streamEnd: AsyncStream<CaptureEvent>.Continuation?
+    private var captureBuffer: CaptureBuffer?
     private var worker: Task<Void, Never>?
     private var startTime: TimeInterval?
     private var operation: Task<Void, Never>?
@@ -193,9 +194,9 @@ final class Workspace: ObservableObject {
                 try Task.checkCancellation()
                 let id = UUID()
                 sessionID = id
-                let (chunks, end) = AsyncStream<CaptureEvent>.makeStream(bufferingPolicy: .bufferingOldest(32))
+                let buffer = CaptureBuffer()
                 let audio = AudioCapture(monitor: options != nil, deliver: { chunk in
-                    if case .dropped = end.yield(chunk) {
+                    if !buffer.send(chunk) {
                         Task { @MainActor in
                             if self.sessionID == id { self.message = "Audio tertinggal. Sebagian audio terlewat. Coba model Tiny." }
                         }
@@ -220,17 +221,18 @@ final class Workspace: ObservableObject {
                     try Task.checkCancellation()
                 } catch {
                     await audio.stop()
-                    end.finish()
+                    buffer.finish()
                     throw error
                 }
                 capture = audio
-                streamEnd = end
+                captureBuffer = buffer
                 startTime = origin
                 phase = monitoring ? .standby : .live
                 worker = Task {
-                    for await event in chunks {
+                    for await event in buffer.events {
                         switch event {
                         case .tick(let time):
+                            buffer.consumedTick()
                             checkForSilence(at: time)
                         case .audio(let chunk):
                             do {
@@ -343,14 +345,14 @@ final class Workspace: ObservableObject {
         phase = .finishing
         finishing = Task {
             await capture?.stop()
-            streamEnd?.finish()
+            captureBuffer?.finish()
             await worker?.value
             if wasMonitoring { finishConversation() }
             monitor = nil
             startTime = nil
             capture = nil
             worker = nil
-            streamEnd = nil
+            captureBuffer = nil
             sessionID = UUID()
             levels = Array(repeating: 0.05, count: 36)
             phase = pause && !wasMonitoring ? .paused : .idle

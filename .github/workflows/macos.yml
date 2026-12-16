@@ -28,6 +28,10 @@ jobs:
               | ., (length == 3)'
       - run: ./Scripts/build.sh
       - run: lipo dist/Sela.app/Contents/MacOS/Sela -verify_arch arm64
+      - name: Transcribe the WhisperKit speech sample across live chunk boundaries
+        env:
+          SELA_SPEECH_FIXTURE: ${{ github.workspace }}/.build/checkouts/argmax-oss-swift/Tests/WhisperKitTests/Resources/jfk.wav
+        run: swift test --skip-build --filter AudioCoverageTests.testWhisperSpeechAcrossChunkBoundaries
       - name: Verify Strict Free with a real local Ollama model
         run: ./Scripts/ci-ollama.sh
       - uses: actions/upload-artifact@v6

@@ -77,10 +77,17 @@ package struct SpeechChunk {
 package struct Segmenter {
     private var samples: [Float] = []
     private var silence = 0
+    private var pause = 0
+    private var peakPower: Float = 0
     private var voiced = 0
     private var beginning: Double = 0
     private let hz = 16_000
-    package init() {}
+    private let threshold: Float
+
+    // Digital playback has a lower noise floor than an open microphone.
+    package init(systemAudio: Bool = false) {
+        threshold = systemAudio ? 0.000001 : 0.000006
+    }
 
     package var pendingStart: Double? { voiced > 0 ? beginning : nil }
 
@@ -89,7 +96,7 @@ package struct Segmenter {
         if samples.isEmpty { beginning = time }
         let power = pcm.reduce(Float.zero) { $0 + $1 * $1 } / Float(pcm.count)
         samples.append(contentsOf: pcm)
-        if power > 0.000006 {
+        if power > threshold {
             voiced += pcm.count
             silence = 0
         } else {
@@ -99,14 +106,29 @@ package struct Segmenter {
             samples = Array(samples.suffix(3200))
             beginning = max(0, time + Double(pcm.count - 3200) / Double(hz))
         }
-        if samples.count >= 8 * hz || (voiced > 0 && silence >= 8000) {
+        // Prefer a short dip in volume near the length limit. A narrator
+        // speaking over background audio may never reach digital silence.
+        peakPower = max(peakPower, power)
+        if power <= max(threshold, peakPower * 0.005) {
+            pause += pcm.count
+        } else {
+            pause = 0
+        }
+        let naturalBreak = samples.count >= 6 * hz && pause >= hz / 8
+        if samples.count >= 8 * hz || naturalBreak || (voiced > 0 && silence >= hz / 2) {
             return flush()
         }
         return nil
     }
 
     package mutating func flush() -> SpeechChunk? {
-        defer { samples = []; silence = 0; voiced = 0 }
+        defer {
+            samples = []
+            silence = 0
+            voiced = 0
+            peakPower = 0
+            pause = 0
+        }
         guard voiced >= 2400 else { return nil }
         return SpeechChunk(samples: samples, start: beginning,
                            end: beginning + Double(samples.count - silence) / Double(hz),

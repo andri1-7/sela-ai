@@ -58,7 +58,7 @@ struct SelaApp: App {
             Tray().environmentObject(app)
         } label: {
             if app.monitoring {
-                Text(app.phase == .live ? "Sela ON • REC" : "Sela ON")
+                Text(app.phase == .loading ? "Sela …" : (app.phase == .live ? "Sela ON • REC" : "Sela ON"))
             } else {
                 Label("Sela", systemImage: app.phase == .live ? "waveform.circle.fill" : "waveform")
             }
@@ -258,12 +258,16 @@ struct WorkspaceView: View {
                     LanguageChoices(prefix: "Ke ")
                 }.labelsHidden().frame(width: 149).disabled(!app.ai).help("Terjemahkan teks baru dengan penyedia AI")
             }
+            if app.phase == .loading && app.monitoring {
+                Label("Audio belum dicatat. Mulai putar setelah muncul “Menunggu percakapan”.", systemImage: "clock")
+                    .font(.callout).foregroundStyle(Color.quiet)
+            }
             if app.meeting.lines.isEmpty {
                 Spacer()
                 VStack(spacing: 13) {
                     Image(systemName: "waveform").font(.system(size: 34)).foregroundStyle(Color.sea)
                     Text(app.idle ? "Siap mencatat" : app.phase.rawValue).font(.title3.bold())
-                    Text(app.phase == .standby ? "Sela akan mulai saat mendeteksi ucapan." : (app.idle ? "Nyalakan Sela untuk sesi otomatis atau mulai rapat manual." : "Audio diproses dalam potongan pendek."))
+                    Text(transcriptHint)
                         .foregroundStyle(Color.quiet).multilineTextAlignment(.center)
                     if app.idle {
                         Button("Impor audio atau video…") { app.importFile() }.buttonStyle(Chip())
@@ -289,6 +293,15 @@ struct WorkspaceView: View {
                 Button(action: addLine) { Image(systemName: "plus.circle.fill") }.buttonStyle(.plain)
             }.padding(10).background(Color.mist, in: RoundedRectangle(cornerRadius: 10))
         }.padding(22)
+    }
+
+    private var transcriptHint: String {
+        switch app.phase {
+        case .loading: return "Unduhan pertama model transkripsi memerlukan internet."
+        case .standby: return "Siap menerima audio. Kamu bisa mulai memutar video."
+        case .idle: return "Nyalakan Sela untuk sesi otomatis atau mulai rapat manual."
+        default: return "Audio diproses dalam potongan pendek."
+        }
     }
 
     private func addLine() {

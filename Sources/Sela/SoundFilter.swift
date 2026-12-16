@@ -38,11 +38,8 @@ final class SoundFilter: NSObject, SNResultsObserving {
 
     func request(_ request: SNRequest, didProduce result: SNResult) {
         guard let result = result as? SNClassificationResult else { return }
-        lock.withLock {
-            for sound in result.classifications where sound.confidence >= 0.15 {
-                evidence.observe(sound.identifier, confidence: sound.confidence)
-            }
-        }
+        let sounds = result.classifications.filter { $0.confidence >= 0.15 }
+        lock.withLock { evidence.observeWindow(sounds.map { ($0.identifier, $0.confidence) }) }
     }
 
     func requestDidComplete(_ request: SNRequest) {

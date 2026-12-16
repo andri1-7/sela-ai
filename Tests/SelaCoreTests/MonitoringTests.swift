@@ -2,6 +2,44 @@ import XCTest
 @testable import SelaCore
 
 final class MonitoringTests: XCTestCase {
+    func testShortQuietSystemReplySurvivesStopAndMicStillRejectsRoomNoise() throws {
+        let soft = [Float](repeating: 0.0015, count: 3200)
+        var system = Segmenter(systemAudio: true)
+        var mic = Segmenter()
+        XCTAssertNil(system.push(soft, at: 10))
+        XCTAssertNil(mic.push(soft, at: 10))
+        let last = try XCTUnwrap(system.flush())
+        XCTAssertEqual(last.samples, soft)
+        XCTAssertEqual(last.end, 10.2, accuracy: 0.001)
+        XCTAssertNil(mic.flush())
+        XCTAssertNil(system.flush())
+        XCTAssertNil(system.push(Array(soft.prefix(800)), at: 20))
+        XCTAssertNil(system.flush())
+    }
+
+    func testSoftPauseSplitsLongSpeechWithoutLosingSamples() throws {
+        var segmenter = Segmenter(systemAudio: true)
+        let phrase = [Float](repeating: 0.1, count: 96_000)
+        let background = [Float](repeating: 0.004, count: 2240)
+        let reply = [Float](repeating: 0.04, count: 4800)
+        XCTAssertNil(segmenter.push(phrase, at: 0))
+        let first = try XCTUnwrap(segmenter.push(background, at: 6))
+        XCTAssertNil(segmenter.push(reply, at: 6.14))
+        let second = try XCTUnwrap(segmenter.flush())
+        XCTAssertEqual(first.samples + second.samples, phrase + background + reply)
+        XCTAssertEqual(second.start, 6.14, accuracy: 0.001)
+    }
+
+    func testSpeechEvidenceRescuesBorderlineWordsButNotRepetitionOrCaptions() {
+        func accept(_ text: String, compression: Float = 1) -> Bool {
+            SpeechFilter.accepts(text, silence: 0, logProbability: -1.2,
+                                 compression: compression, speechDetected: true)
+        }
+        XCTAssertTrue(accept("Iya."))
+        XCTAssertFalse(accept("[Music]"))
+        XCTAssertFalse(accept("Coba", compression: 3))
+    }
+
     func testAllSystemAndOptInMicrophone() {
         var settings = MonitorOptions()
         XCTAssertTrue(settings.sources.system)
@@ -32,14 +70,18 @@ final class MonitoringTests: XCTestCase {
     func testMixedSpeechOverridesMusicOrAlert() {
         for label in ["music", "singing", "ding", "ringtone", "bell"] {
             var evidence = AcousticEvidence()
-            evidence.observe("unknown", confidence: 1)
-            evidence.observe(label, confidence: 0.5)
-            XCTAssertFalse(evidence.reject)
-            evidence.observe(label, confidence: 0.89)
+            evidence.observeWindow([(label, 0.89)])
             XCTAssertTrue(evidence.reject)
-            evidence.observe("speech", confidence: 0.21)
-            evidence.observe(label, confidence: 0.99)
+            evidence.observeWindow([("speech", 0.21), (label, 0.78)])
+            evidence.observeWindow([(label, 0.99)])
             XCTAssertFalse(evidence.reject)
+            XCTAssertTrue(evidence.speech)
+
+            var mixed = AcousticEvidence()
+            mixed.observeWindow([("unknown", 1)])
+            mixed.observeWindow([(label, 0.5)])
+            mixed.observeWindow([(label, 0.9)])
+            XCTAssertFalse(mixed.reject)
         }
     }
 

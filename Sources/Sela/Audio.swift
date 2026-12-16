@@ -15,6 +15,35 @@ enum CaptureEvent {
     case tick(Double)
 }
 
+/// One producer on the capture queue and one serial decoder. Only queue one
+/// heartbeat while the decoder is busy, keeping its position relative to audio.
+final class CaptureBuffer {
+    private let channel = AsyncStream<CaptureEvent>.makeStream(bufferingPolicy: .bufferingOldest(64))
+    private let lock = NSLock()
+    private var pendingTick = false
+
+    var events: AsyncStream<CaptureEvent> { channel.stream }
+
+    func send(_ event: CaptureEvent) -> Bool {
+        switch event {
+        case .tick:
+            lock.withLock {
+                if !pendingTick, case .enqueued = channel.continuation.yield(event) {
+                    pendingTick = true
+                }
+            }
+            // A later heartbeat will retry after the decoder catches up.
+            return true
+        case .audio:
+            if case .dropped = channel.continuation.yield(event) { return false }
+            return true
+        }
+    }
+
+    func consumedTick() { lock.withLock { pendingTick = false } }
+    func finish() { channel.continuation.finish() }
+}
+
 private let pcmSettings: [String: Any] = [
     AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000,
     AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32,
@@ -69,7 +98,7 @@ final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureA
     private let microphone = AVCaptureSession()
     private var stream: SCStream?
     private var readers = [PCMReader(), PCMReader()]
-    private var segments = [Segmenter(), Segmenter()]
+    private var segments = [Segmenter(), Segmenter(systemAudio: true)]
     private var running = false
     private var origin: TimeInterval = 0
     private var lastLevel: TimeInterval = 0
@@ -137,13 +166,11 @@ final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureA
         return queue.sync {
             origin = ProcessInfo.processInfo.systemUptime - offset
             running = true
-            if monitor {
-                let clock = DispatchSource.makeTimerSource(queue: queue)
-                clock.schedule(deadline: .now() + 1, repeating: 1)
-                clock.setEventHandler { [weak self] in self?.heartbeat() }
-                timer = clock
-                clock.resume()
-            }
+            let clock = DispatchSource.makeTimerSource(queue: queue)
+            clock.schedule(deadline: .now() + 1, repeating: 1)
+            clock.setEventHandler { [weak self] in self?.heartbeat() }
+            timer = clock
+            clock.resume()
             return origin
         }
     }
@@ -163,7 +190,6 @@ final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureA
     }
 
     private func emit(_ chunk: SpeechChunk, channel: Int) {
-        if monitor && chunk.voicedSeconds < 0.35 { return }
         deliver(.audio(AudioChunk(source: channel == 0 ? "Saya" : remoteName, start: chunk.start,
                                   samples: chunk.samples, end: chunk.end)))
     }
@@ -179,6 +205,7 @@ final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureA
         guard running else { return }
         let now = ProcessInfo.processInfo.systemUptime - origin
         for channel in 0...1 { flushGap(channel, at: now) }
+        guard monitor else { return }
         // Feed the timeout through the same ordered queue as audio. A pending
         // utterance or a slow decoder cannot be overtaken by a timer callback.
         deliver(.tick(segments.compactMap(\.pendingStart).min() ?? now))
@@ -189,10 +216,8 @@ final class AudioCapture: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureA
         do {
             let samples = try readers[channel].read(buffer)
             let now = ProcessInfo.processInfo.systemUptime - origin
-            if monitor {
-                flushGap(channel, at: now)
-                lastBuffer[channel] = now
-            }
+            flushGap(channel, at: now)
+            lastBuffer[channel] = now
             if now - lastLevel > 0.08 {
                 lastLevel = now
                 level(samples.reduce(0) { max($0, abs($1)) })
@@ -240,24 +265,48 @@ final class Transcriber {
         }
     }
 
+    static func decodingOptions(language: String, sampleCount: Int) -> DecodingOptions {
+        let automatic = language == "auto"
+        // WhisperKit skips the whole first window if its length is at or
+        // below windowClipTime. Keep the usual tail guard on longer audio.
+        let shortClip = sampleCount <= 16_000
+        return DecodingOptions(language: automatic ? nil : language, temperatureFallbackCount: 1,
+                               detectLanguage: automatic, skipSpecialTokens: true,
+                               withoutTimestamps: shortClip,
+                               windowClipTime: shortClip ? Float(sampleCount) / 32_000 : 1)
+    }
+
     func decode(_ chunk: AudioChunk, language: String, monitor: Bool = false) async throws -> Line? {
         guard let engine else { throw SelaError("Model belum siap.") }
-        if monitor, let evidence = await SoundFilter.classify(chunk.samples), evidence.reject { return nil }
-        let automatic = language == "auto"
-        let options = DecodingOptions(language: automatic ? nil : language, temperatureFallbackCount: 1,
-                                      detectLanguage: automatic, skipSpecialTokens: true)
-        let results = try await engine.transcribe(audioArray: chunk.samples, decodeOptions: options)
+        let evidence = monitor ? await SoundFilter.classify(chunk.samples) : nil
+        if evidence?.reject == true { return nil }
+        var options = Self.decodingOptions(language: language, sampleCount: chunk.samples.count)
+        let speechDetected = evidence?.speech == true
+        var results = try await engine.transcribe(audioArray: chunk.samples, decodeOptions: options)
+        var text = transcript(results, monitor: monitor, speechDetected: speechDetected)
+        // Retry locally once when the classifier heard speech but timestamped
+        // decoding produced no usable words. Never append both attempts.
+        if text.isEmpty && speechDetected && !options.withoutTimestamps {
+            try Task.checkCancellation()
+            options.withoutTimestamps = true
+            results = try await engine.transcribe(audioArray: chunk.samples, decodeOptions: options)
+            text = transcript(results, monitor: monitor, speechDetected: speechDetected)
+        }
+        guard !text.isEmpty else { return nil }
+        return Line(text, speaker: chunk.source, language: language == "auto" ? (results.first?.language ?? "?") : language,
+                    seconds: max(0, Int(chunk.start)))
+    }
+
+    private func transcript(_ results: [TranscriptionResult], monitor: Bool, speechDetected: Bool) -> String {
         let pieces: [String]
         if monitor {
             pieces = results.flatMap { $0.segments }.filter {
                 SpeechFilter.accepts($0.text, silence: $0.noSpeechProb,
-                                     logProbability: $0.avgLogprob, compression: $0.compressionRatio)
+                                     logProbability: $0.avgLogprob, compression: $0.compressionRatio,
+                                     speechDetected: speechDetected)
             }.map(\.text)
         } else { pieces = results.map(\.text) }
-        let text = pieces.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
-        return Line(text, speaker: chunk.source, language: automatic ? (results.first?.language ?? "?") : language,
-                    seconds: max(0, Int(chunk.start)))
+        return pieces.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // Stream the first audio track in bounded blocks, including audio from video files.

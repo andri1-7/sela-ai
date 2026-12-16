@@ -45,28 +45,40 @@ package struct ConversationClock {
 /// Only veto recognizable non-speech. Unknown sounds and classifier failures
 /// fall through to Whisper so quiet voices are not discarded by default.
 package struct AcousticEvidence {
-    private var speech = false
-    private var nonSpeech = false
+    package private(set) var speech = false
+    private var windows = 0
+    private var nonSpeechWindows = 0
     package init() {}
-    package var reject: Bool { nonSpeech && !speech }
+    // A single alert must not suppress the rest of a longer utterance.
+    package var reject: Bool {
+        !speech && windows > 0 && nonSpeechWindows * 3 >= windows * 2
+    }
 
-    package mutating func observe(_ label: String, confidence: Double) {
-        switch label {
-        case "speech", "conversation", "narration_or_monologue", "whispering", "child_speech":
-            if confidence >= 0.15 { speech = true }
-        case "music", "musical_instrument", "singing", "bell", "chime", "ding", "ding_dong",
-             "alarm", "ringtone", "telephone_bell_ringing", "beep", "beep_bleep", "notification":
-            if confidence >= 0.65 { nonSpeech = true }
-        default: break
+    package mutating func observeWindow(_ classifications: [(String, Double)]) {
+        windows += 1
+        var nonSpeech = false
+        for (label, confidence) in classifications {
+            switch label {
+            case "speech", "conversation", "narration_or_monologue", "whispering", "child_speech",
+                 "male_speech_man_speaking", "female_speech_woman_speaking", "child_speech_kid_speaking":
+                if confidence >= 0.15 { speech = true }
+            case "music", "musical_instrument", "singing", "bell", "chime", "ding", "ding_dong",
+                 "alarm", "ringtone", "telephone_bell_ringing", "beep", "beep_bleep", "notification":
+                if confidence >= 0.65 { nonSpeech = true }
+            default: break
+            }
         }
+        if nonSpeech { nonSpeechWindows += 1 }
     }
 }
 
 package enum SpeechFilter {
     /// Combine Whisper confidence with suppression of non-verbal captions.
     /// Only used by background monitoring, never by manual capture or import.
-    package static func accepts(_ text: String, silence: Float, logProbability: Float, compression: Float) -> Bool {
-        guard silence < 0.6, logProbability >= -1.0, compression <= 2.4 else { return false }
+    package static func accepts(_ text: String, silence: Float, logProbability: Float, compression: Float,
+                                speechDetected: Bool = false) -> Bool {
+        let minimum: Float = speechDetected ? -1.3 : -1.0
+        guard silence < 0.6, logProbability >= minimum, compression <= 2.4 else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.contains(where: { $0.isLetter || $0.isNumber }),
               !trimmed.contains(where: { "♪♫♬🎵🎶".contains($0) }) else { return false }

@@ -4,13 +4,13 @@ Sela adalah aplikasi SwiftUI untuk mencatat rapat. Tampilan **Workspace** menemp
 
 ## Unduh Sela
 
-Unduh [Sela-macOS.zip v0.5.1](https://github.com/andri1-7/sela-ai/releases/tag/v0.5.1), ekstrak, lalu pindahkan Sela.app ke Applications. Mac Apple Silicon, macOS 14+. Aplikasi memakai tanda tangan ad hoc tanpa notarisasi Apple. Node.js sudah termasuk dalam arsip.
+Unduh [Sela-macOS.zip v0.5.2](https://github.com/andri1-7/sela-ai/releases/tag/v0.5.2), ekstrak, lalu pindahkan Sela.app ke Applications. Mac Apple Silicon, macOS 14+. Aplikasi memakai tanda tangan ad hoc tanpa notarisasi Apple. Node.js sudah termasuk dalam arsip.
 
 **Rilis eksperimen pribadi nonkomersial.** [Lisensi DevKit OpenAI](https://github.com/openai/sign-in-with-chatgpt-devkit/blob/0a36fefeb913055c8c7a1a29b63d82b96b2e841a/LICENSE) mengecualikan penggunaan atau pengembangan untuk kepentingan bisnis, pemberi kerja, atau klien tanpa perjanjian tertulis terpisah. Lisensi dan pemberitahuan dependensi disertakan dalam `Contents/Resources/Licenses`.
 
 ## Sela ON untuk semua aplikasi
 
-Sela dimulai dalam keadaan OFF. Untuk mencatat percakapan tanpa memilih aplikasi, gunakan sakelar **Sela OFF** di bagian atas jendela atau **Nyalakan Sela…** di menu bar. Pastikan peserta memberi izin sebelum menyalakannya. Beri izin Perekaman Layar & Audio Sistem di macOS. Pengunduhan pertama model WhisperKit memerlukan internet. Pilihan sumber rapat manual tetap tersimpan.
+Sela dimulai dalam keadaan OFF. Untuk mencatat percakapan tanpa memilih aplikasi, gunakan sakelar **Sela OFF** di bagian atas jendela atau **Nyalakan Sela…** di menu bar. Pastikan peserta memberi izin sebelum menyalakannya. Beri izin Perekaman Layar & Audio Sistem di macOS. Pengunduhan pertama model WhisperKit memerlukan internet. Tunggu **Menunggu percakapan** sebelum memutar audio. Saat **Menyiapkan audio…** tampil, Sela masih memuat model atau menunggu izin. Pilihan sumber rapat manual tetap tersimpan.
 
 - **Menunggu percakapan** berarti Sela sudah menerima audio sistem dari semua aplikasi yang bisa ditangkap macOS. Mikrofon mati secara bawaan di mode ini. Pilih **Sertakan mikrofon saya** bila perlu. Menutup jendela utama tidak menghentikan pemantauan. Periksa indikator **Sela ON** di menu bar.
 - **Mencatat** dimulai saat WhisperKit mengenali ucapan. Sela memberi sesi baru judul berdasarkan waktu, menyimpan transkrip di Mac dan memulai penanda waktu dari nol. SoundAnalysis di Mac membantu menyaring musik dan nada peringatan sebelum transkripsi. Bunyi singkat, teks nonverbal dan hasil transkripsi berkeyakinan rendah disaring. Lagu, iklan atau video yang berisi ucapan masih bisa memulai sesi. Audio terlindungi dan percakapan yang pelan atau sangat pendek bisa terlewat.
@@ -31,7 +31,7 @@ Buka **Pengaturan (⌘,) → Asisten**. Jika Strict Free aktif, matikan untuk me
 
 ## ChatGPT + Jev (mode utama)
 
-**Sela v0.5.1 tidak memerlukan Ollama untuk mode utama.** Pengaturan baru memakai ChatGPT untuk jawaban dan Jev untuk deteksi pertanyaan. Jika versi sebelumnya belum menyimpan pilihan mode secara eksplisit, aplikasi beralih ke pilihan baru ini. Pilihan Strict Free yang tersimpan tetap berlaku. Asisten AI dan deteksi otomatis selalu mati saat aplikasi dibuka.
+**Sela v0.5.2 tidak memerlukan Ollama untuk mode utama.** Pengaturan baru memakai ChatGPT untuk jawaban dan Jev untuk deteksi pertanyaan. Jika versi sebelumnya belum menyimpan pilihan mode secara eksplisit, aplikasi beralih ke pilihan baru ini. Pilihan Strict Free yang tersimpan tetap berlaku. Asisten AI dan deteksi otomatis selalu mati saat aplikasi dibuka.
 
 1. Buka **Pengaturan (⌘,) → Asisten**. Jika Strict Free aktif, matikan dan konfirmasi kemungkinan biaya. Pilih **Penyedia jawaban → ChatGPT**.
 2. Klik **Sign in with ChatGPT**, masuk dengan akun Pro di browser, setujui akses paket dan pilih model. Bila perlu, klik **Izinkan akses paket**. OpenAI menentukan kelayakan akun dan aplikasi. Login saja belum menjamin hak memakai model.
@@ -89,7 +89,7 @@ Build mengambil [DevKit](https://github.com/openai/sign-in-with-chatgpt-devkit) 
 
 ## Pengujian
 
-Tes pemantauan mencakup batas 180 detik, sumber tumpang tindih, penyaringan teks nonverbal, ringkasan lokal, dan penolakan hasil AI yang sudah tidak sesuai. Tes macOS memakai baris sintetis dan SQLite dalam memori untuk menjalankan pergantian sesi, penghentian, dan pencabutan persetujuan tanpa membuka mikrofon.
+Build macOS menguji WhisperKit Base dengan rekaman contoh berbahasa Inggris dari WhisperKit, termasuk pemisahan kalimat dan klip sepanjang satu detik. Tes pemantauan mencakup batas 180 detik, sumber tumpang tindih, penyaringan teks nonverbal, ringkasan lokal, dan penolakan hasil AI yang sudah tidak sesuai. Tes macOS memakai baris sintetis dan SQLite dalam memori untuk menjalankan pergantian sesi, penghentian, dan pencabutan persetujuan tanpa membuka mikrofon.
 
 
 `./Scripts/bridge.sh` membangun penghubung lokal dan menguji enkripsi, persetujuan serta batas penggunaan dengan akun simulasi. Build aplikasi juga menjalankan tes komunikasi Swift dengan DevKit terbundel tanpa kredensial. Tes simulasi tambahan memeriksa alur Jev → ChatGPT, penolakan tanpa kunci, dan hasil deteksi yang tiba di luar urutan. Login nyata dan tagihan akun tidak diuji.
